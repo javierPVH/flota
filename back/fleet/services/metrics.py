@@ -207,6 +207,34 @@ def fuel_latest_map(ids: list[int]) -> dict[int, dict]:
     }
 
 
+def monthly_km(latest, baseline) -> int | None:
+    """Kilometraje mensual: lo recorrido en el mes de la ÚLTIMA lectura.
+
+    `latest` es la última lectura del coche y `baseline` la última anterior a
+    ese mes (`selectors.month_baseline_reading_map`). Sin las dos no hay cifra
+    —un coche con una sola lectura no ha «recorrido» nada que se pueda medir—,
+    y una resta negativa (una errata en el odómetro) tampoco se enseña.
+    """
+    if latest is None or baseline is None:
+        return None
+    if latest.km_reading is None or baseline.km_reading is None:
+        return None
+    km = latest.km_reading - baseline.km_reading
+    return km if km >= 0 else None
+
+
+def monthly_fuel_estimate(km: int | None, avg_consumption) -> Decimal | None:
+    """Consumo mensual ESTIMADO (litros, o kWh en un eléctrico).
+
+    No hay serie de litros repostados (se retiró en la `0060`: medía el
+    extracto de la tarjeta), así que es un cálculo y se dice como tal: los km
+    del mes por el último consumo medio anotado (por 100 km).
+    """
+    if km is None or avg_consumption is None:
+        return None
+    return (Decimal(km) * Decimal(avg_consumption) / Decimal(100)).quantize(Decimal("0.01"))
+
+
 def vehicle_summary(vehicle: Vehicle, today: date | None = None) -> dict:
     """Métricas de la ficha del vehículo (HU-1.2/3.4). Todo puede ser None si faltan datos."""
     today = today or timezone.localdate()

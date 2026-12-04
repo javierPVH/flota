@@ -15,7 +15,6 @@ import {
   type ErrataGroup,
   type ErrataItem,
 } from '../api.ts'
-import { useAuth } from '../auth.ts'
 import { fmtDate } from '../format.ts'
 import { useConfirm } from '../components/ConfirmDialog.tsx'
 import { TableInfoBar } from '../components/TableInfoBar.tsx'
@@ -27,8 +26,8 @@ const PAGE_SIZE = 50
 
 /**
  * N7 — Espacio de erratas: inventario de registros desactivados por tipo.
- * La administración restaura; SOLO el superusuario (admin del .env) ve y puede
- * usar "Eliminar definitivamente" (el back lo revalida con IsSuperuser).
+ * La administración restaura y también elimina definitivamente (RFC-005;
+ * antes, solo el superusuario). El back lo revalida con IsAdmin.
  *
  * M5: el índice solo trae recuentos y los registros se piden **tipo a tipo**,
  * paginados y buscados en servidor. Antes la página cargaba de golpe todos los
@@ -38,7 +37,6 @@ const PAGE_SIZE = 50
  */
 export function ErratasPage({ embedded = false }: { embedded?: boolean } = {}) {
   const t = useErratasCopy()
-  const { user } = useAuth()
   const lang = useAppLang()
   const confirm = useConfirm()
   const [groups, setGroups] = useState<ErrataGroup[]>([])
@@ -121,7 +119,6 @@ export function ErratasPage({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => () => inFlight.current?.abort(), [])
 
   const group = groups.find((g) => g.type === active) ?? null
-  const isSuperuser = Boolean(user?.is_superuser)
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const totalRecords = groups.reduce((acc, g) => acc + g.count, 0)
   const typesWithRecords = groups.filter((g) => g.count > 0).length
@@ -227,15 +224,15 @@ export function ErratasPage({ embedded = false }: { embedded?: boolean } = {}) {
           <Button variant="secondary" size="sm" onClick={() => handleRestore(item)}>
             <RotateCcw size={14} aria-hidden /> {t.restore}
           </Button>
-          {isSuperuser && (
-            <Button variant="danger" size="sm" onClick={() => handlePurge(item)}>
-              <Trash2 size={14} aria-hidden /> {t.purge}
-            </Button>
-          )}
+          {/* RFC-005: el borrado real es de la administración (esta pantalla
+              ya es solo suya); el back sigue pidiendo confirmar la cascada. */}
+          <Button variant="danger" size="sm" onClick={() => handlePurge(item)}>
+            <Trash2 size={14} aria-hidden /> {t.purge}
+          </Button>
         </div>
       ),
     },
-  ], [handlePurge, handleRestore, isSuperuser, lang, t.columns.actions, t.columns.deactivatedAt, t.columns.deactivatedBy, t.columns.label, t.columns.reason, t.purge, t.restore])
+  ], [handlePurge, handleRestore, lang, t.columns.actions, t.columns.deactivatedAt, t.columns.deactivatedBy, t.columns.label, t.columns.reason, t.purge, t.restore])
 
   /**
    * Exportar: la tabla solo tiene la página en curso, así que la exportación

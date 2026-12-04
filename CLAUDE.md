@@ -139,10 +139,20 @@ supervisor) y **lo que le pasa al coche** (incidencias, accidentes, alertas,
 eventos, mantenimiento, el `history` del vehículo y los **documentos** —tampoco
 su archivo: `readable_documents` ya no le añade ninguno—). De lo que sí lee, el
 `VehicleSerializer` le recorta además el conductor, el supervisor y la cita de
-ITV (`HSE_HIDDEN_VEHICLE_FIELDS`) y le añade las **fechas del contrato
-vigente** (`contract_start_date`/`contract_end_date`, por `current_contract_map`
-como el resto de mapas por respuesta), que son columna de su tabla — y así no
-necesita `/contracts/`, donde está la cuota. Nada de usuarios, Ajustes,
+ITV (`HSE_HIDDEN_VEHICLE_FIELDS`; el CECO, la unidad de negocio y la carpeta de
+Drive tampoco viajan, pero el **proyecto** y la **tarjeta de combustible** sí:
+son campos HSE) y le añade las **fechas del contrato de servicio**
+(`contract_start_date`/`contract_end_date`/`contract_real_end_date`, por
+`service_contract_map` —el vigente o, sin él, el último cerrado, que es el
+único que trae fin real— como el resto de mapas por respuesta), que son columna
+de su tabla — y así no necesita `/contracts/`, donde está la cuota—, el
+**kilometraje mensual** (`km_month`/`km_month_from`: la última lectura menos
+la última de un mes ANTERIOR, `selectors.month_baseline_reading_map` +
+`metrics.monthly_km`) y el **consumo mensual ESTIMADO** (`fuel_month_estimate`
+= esos km × el último consumo medio / 100, `metrics.monthly_fuel_estimate`: no
+hay litros repostados desde la `0060`, así que se calcula y se dice que es una
+estimación), más el país y el proyecto por nombre (`country_display`,
+`project_display`: HSE no lee los catálogos). Nada de usuarios, Ajustes,
 solicitudes ni escrituras. Todo esto **solo afecta al HSE puro**: quien además
 es gestión o conductor pasa por el otro lado del `|` y conserva lo suyo. Y el
 **ámbito ampliado** (toda la flota) **solo lo dan esos cuatro endpoints**:
@@ -191,12 +201,13 @@ Dos capas que van **siempre juntas**:
 - **Nada se borra (N7).** `DeactivatableModel` (`fleet/models/base.py`) +
   `DeactivateOnDestroyMixin`: `DELETE` desactiva con actor/momento/motivo. Los
   registros desactivados viven en el espacio de erratas
-  (`fleet/erratas.py`, `/api/v1/erratas/`): la gestión restaura, solo el
-  superusuario purga. Los listados filtran `is_active=True` salvo
+  (`fleet/erratas.py`, `/api/v1/erratas/`): la gestión restaura y la
+  **administración** purga (RFC-005: era solo del superusuario; en dos pasos,
+  con el informe de cascada, y a un superusuario solo lo purga otro). Los listados filtran `is_active=True` salvo
   `?include_inactive=1`. **Purgar un documento borra también su archivo en
   Drive** (`archiver.purge_document`: `files.delete` o el fichero del backend
-  `local`; si Drive no deja, la fila se conserva). La única excepción a «solo
-  el superusuario purga» es un documento **cuyo archivo ya no existe**: la
+  `local`; si Drive no deja, la fila se conserva). La única purga que no pasa
+  por erratas es la de un documento **cuyo archivo ya no existe**: la
   lista de la ficha lo comprueba en cada carga (`POST /documents/verify/` →
   `Document.drive_missing_at`), marca la fila («Archivo no encontrado») y en
   vez de «Eliminar» ofrece **«Borrado definitivo»** (`POST
@@ -449,7 +460,7 @@ Dos capas que van **siempre juntas**:
   bandeja de las solicitudes de coche, en su pestaña, y el aviso de la cabecera
   cuenta las dos juntas— con **tres salidas** y ninguna más: **borrarlo de
   verdad** (se desactiva → erratas, con el motivo de la petición como razón de
-  la baja; de ahí se restaura y solo el superusuario lo purga), **ocultarlo
+  la baja; de ahí la administración lo restaura o lo purga), **ocultarlo
   para el conductor** (se queda en la flota pero `protected` y con
   `responsible` = quien decide —y `shared_read` apagado, que con el candado
   puesto no decide nada—, así que `readable_documents` deja de servírselo a
@@ -1767,12 +1778,18 @@ Dos capas que van **siempre juntas**:
   añadió al DS un `onClick` opcional a **`StatCard`**: con él la tarjeta se
   pinta como `<button>` —llega por teclado, que el número de una tarjeta no
   puede ser una puerta que solo abre el ratón— y sin él se queda como estaba,
-  así que el panel no cambia. Debajo, **dos pestañas**: **Vehículos** (matrícula, marca,
-  modelo, estado, las dos fechas del contrato, la última lectura con su fecha y
-  el último consumo con la suya, bajo una **cabecera de grupos**
-  —`columnGroups`: Vehículo · Contrato · Kilometraje · Combustible—, porque las
-  dos parejas de la derecha son una fecha y una cifra cada una y «Última
-  lectura» y «Último consumo» se leen igual de lejos) e **Informe** (`kind=hse`: una **portada «Resumen»** con las cuatro
+  así que el panel no cambia. Debajo, **dos pestañas**: **Vehículos** (los **campos HSE**
+  del levantamiento, bajo una **cabecera de grupos** —`columnGroups`:
+  **Vehículo** (matrícula, estado, marca, modelo, combustible, año, uso, tipo,
+  segmento, tamaño, propiedad) · **Organización** (empresa, proyecto, sede,
+  país) · **Contrato** (inicio, fin previsto, fin real) · **Kilometraje**
+  (inicial, mensual, de devolución, y la última lectura con su fecha) ·
+  **Combustible** (tarjeta, consumo mensual estimado, y el último consumo con
+  su fecha)—, porque «Última lectura» y «Último consumo» se leen igual de
+  lejos; los enumerados salen con la etiqueta del formulario del vehículo
+  (`useVehicleFormCopy`), y los dos calculados explican su cifra en el `title`
+  de la celda; el informe lleva esas mismas columnas, y su portada las busca
+  por nombre de cabecera y no por índice) e **Informe** (`kind=hse`: una **portada «Resumen»** con las cuatro
   cifras de la cabecera —calculadas sobre las filas de la hoja de vehículos,
   no con otra consulta, para que portada y hoja no se contradigan— y esas dos
   mismas tablas, la de vehículos con una columna más, «Días desde la última

@@ -244,16 +244,10 @@ class ErratasSpaceTests(APITestCase):
         self.assertIsNotNone(evento)
         self.assertIn("Restaurado desde erratas", evento.notes)
 
-    def test_purge_requires_superuser(self):
+    def test_purge_is_for_admins_and_needs_confirmation(self):
+        # RFC-005: el borrado real lo hace la administración, no solo el
+        # superusuario. A3: sin `confirm` NO borra — devuelve el informe.
         self.client.force_authenticate(self.admin)  # admin normal, NO superusuario
-        resp = self.client.post(
-            reverse("erratas-purge"), {"type": "incidents", "id": self.incident.pk}
-        )
-        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertTrue(Incident.objects.filter(pk=self.incident.pk).exists())
-
-        # A3: sin `confirm` el purge NO borra — devuelve el informe de impacto.
-        self.client.force_authenticate(self.root)
         resp = self.client.post(
             reverse("erratas-purge"), {"type": "incidents", "id": self.incident.pk}
         )

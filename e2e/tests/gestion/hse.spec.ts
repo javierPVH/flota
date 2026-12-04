@@ -18,8 +18,13 @@ test('la pantalla: cifras, pestañas y la tabla con sus grupos', async ({ page }
   await expect(page.getByRole('tab', { name: 'Informe' })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: PLATES.carlos }).first()).toBeVisible(HEAD)
   // La cabecera de grupos sobre las columnas.
-  for (const grupo of ['Vehículo', 'Contrato', 'Kilometraje', 'Combustible']) {
-    await expect(page.getByRole('columnheader', { name: grupo, exact: true })).toBeVisible()
+  // «Combustible» es además una columna (el tipo), de ahí el `.first()`.
+  for (const grupo of ['Vehículo', 'Organización', 'Contrato', 'Kilometraje', 'Combustible']) {
+    await expect(page.getByRole('columnheader', { name: grupo, exact: true }).first()).toBeVisible()
+  }
+  // Los campos HSE que antes no eran columna.
+  for (const columna of ['Empresa', 'País', 'Fin real', 'Km mensual', 'Tarjeta']) {
+    await expect(page.getByRole('columnheader', { name: columna, exact: true })).toBeVisible()
   }
   // Lo que HSE no mira no es columna: ni conductor ni supervisor.
   await expect(page.getByRole('columnheader', { name: 'Conductor', exact: true })).toHaveCount(0)

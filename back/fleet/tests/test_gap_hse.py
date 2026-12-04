@@ -1012,7 +1012,19 @@ class HseReportTests(APITestCase):
     def setUp(self):
         self.admin = make_user("hse-rep-admin", Role.ADMIN)
         self.activo = Vehicle.objects.create(
-            plate="HSEREP-1", brand="Seat", model="León", state=VehicleState.ACTIVE
+            plate="HSEREP-1",
+            brand="Seat",
+            model="León",
+            state=VehicleState.ACTIVE,
+            fuel="Diésel",
+            year=2024,
+            type="car",
+            size="medium",
+            market_segment="med_low",
+            veh_use="passengers",
+            property="renting",
+            km_start=10,
+            fuel_card=True,
         )
         # Parado: no sale en la hoja de vehículos (solo los que ruedan)…
         self.parado = Vehicle.objects.create(
@@ -1024,6 +1036,10 @@ class HseReportTests(APITestCase):
             start_date=date(2026, 1, 15),
             planned_end_date=date(2029, 1, 14),
             month_fee=Decimal("500.00"),
+        )
+        # Dos lecturas: la de mayo es de donde cuenta el mes de la última.
+        KmReading.objects.create(
+            vehicle=self.activo, reading_date=date(2026, 5, 29), km_reading=11345
         )
         KmReading.objects.create(
             vehicle=self.activo, reading_date=date(2026, 6, 30), km_reading=12345
@@ -1046,11 +1062,28 @@ class HseReportTests(APITestCase):
             headers,
             [
                 "Matrícula",
+                "Estado",
+                "Empresa",
+                "Proyecto",
+                "Proyecto obra/sede",
+                "País",
                 "Marca",
                 "Modelo",
-                "Estado",
+                "Combustible",
+                "Año de fabricación",
                 "Fecha de inicio",
                 "Fecha de fin prevista",
+                "Fecha de fin real",
+                "Uso del vehículo",
+                "Tipo de vehículo",
+                "Segmento de mercado",
+                "Tamaño del vehículo",
+                "Propiedad del vehículo",
+                "Kilometraje inicial",
+                "Kilometraje mensual",
+                "Kilometraje de devolución",
+                "Tarjeta de combustible",
+                "Consumo mensual estimado (l o kWh)",
                 "Fecha de última lectura",
                 "Última lectura (km)",
                 "Fecha de último consumo",
@@ -1067,11 +1100,32 @@ class HseReportTests(APITestCase):
             rows[0],
             [
                 "HSEREP-1",
+                "Activo",
+                # Sin empresa, proyecto, sede ni país en la ficha: vacíos.
+                "",
+                "",
+                "",
+                "",
                 "Seat",
                 "León",
-                "Activo",
+                "Diésel",
+                2024,
                 "2026-01-15",
                 "2029-01-14",
+                # El contrato sigue vigente: no hay fin real.
+                "",
+                "Pasajeros",
+                "Turismo",
+                "Mediano inferior",
+                "Mediano",
+                "Renting",
+                10,
+                # Lo recorrido en junio: 12345 − 11345 (la última de mayo).
+                1000,
+                "",
+                "Sí",
+                # Estimado: 1000 km × 6,80 l/100km.
+                Decimal("68.00"),
                 "2026-06-30",
                 12345,
                 "2026-06-28",
@@ -1093,10 +1147,49 @@ class HseReportTests(APITestCase):
         Vehicle.objects.create(
             plate="HSEREP-3", brand="Nissan", model="Leaf", state=VehicleState.ACTIVE
         )
-        _, (_, _, rows), _ = reports.build_report("hse", self.admin)
+        _, (_, headers, rows), _ = reports.build_report("hse", self.admin)
         fila = next(r for r in rows if r[0] == "HSEREP-3")
-        self.assertEqual(fila[4:6], ["", ""])
-        self.assertEqual(fila[6:], ["", "", "", "", ""])
+        campos = dict(zip(headers, fila, strict=True))
+        for columna in ("Fecha de inicio", "Fecha de fin prevista", "Fecha de fin real"):
+            with self.subTest(columna=columna):
+                self.assertEqual(campos[columna], "")
+        # Sin lecturas no hay kilometraje mensual ni consumo que estimar.
+        self.assertEqual(campos["Kilometraje mensual"], "")
+        self.assertEqual(campos["Consumo mensual estimado (l o kWh)"], "")
+        self.assertEqual(fila[-5:], ["", "", "", "", ""])
+
+    def test_a_closed_contract_brings_its_real_end(self):
+        """Sin contrato vigente manda el último cerrado, que trae el fin real."""
+        from fleet.services import reports
+
+        cerrado = Vehicle.objects.create(
+            plate="HSEREP-6", brand="Ford", model="Focus", state=VehicleState.ACTIVE
+        )
+        Contract.objects.create(
+            vehicle=cerrado,
+            start_date=date(2023, 1, 1),
+            planned_end_date=date(2026, 1, 1),
+            end_date=date(2025, 11, 30),
+        )
+        _, (_, headers, rows), _ = reports.build_report("hse", self.admin)
+        campos = dict(zip(headers, next(r for r in rows if r[0] == "HSEREP-6"), strict=True))
+        self.assertEqual(campos["Fecha de inicio"], "2023-01-01")
+        self.assertEqual(campos["Fecha de fin prevista"], "2026-01-01")
+        self.assertEqual(campos["Fecha de fin real"], "2025-11-30")
+
+    def test_one_reading_in_the_month_is_not_a_monthly_mileage(self):
+        """El mes se cuenta desde la última lectura de un mes ANTERIOR: dos
+        lecturas del mismo mes y ninguna antes no dan cifra."""
+        from fleet.services import reports
+
+        nuevo = Vehicle.objects.create(
+            plate="HSEREP-7", brand="Kia", model="Ceed", state=VehicleState.ACTIVE
+        )
+        KmReading.objects.create(vehicle=nuevo, reading_date=date(2026, 6, 2), km_reading=100)
+        KmReading.objects.create(vehicle=nuevo, reading_date=date(2026, 6, 28), km_reading=900)
+        _, (_, headers, rows), _ = reports.build_report("hse", self.admin)
+        campos = dict(zip(headers, next(r for r in rows if r[0] == "HSEREP-7"), strict=True))
+        self.assertEqual(campos["Kilometraje mensual"], "")
 
     def test_the_summary_sheet_says_the_same_as_the_screen(self):
         """La portada lleva las cuatro cifras de la pantalla, sacadas de la
@@ -1145,7 +1238,7 @@ class HseReportTests(APITestCase):
         hoy = timezone.localdate().isoformat()
         nombre, _tipo, csv_bytes = reports.render("hse", self.admin, "csv")
         self.assertEqual(nombre, f"informe_hse_{hoy}.csv")
-        self.assertTrue(csv_bytes.decode("utf-8-sig").startswith("Matrícula;Marca;"))
+        self.assertTrue(csv_bytes.decode("utf-8-sig").startswith("Matrícula;Estado;"))
 
         nombre, _tipo, xlsx_bytes = reports.render("hse", self.admin, "xlsx")
         self.assertEqual(nombre, f"informe_hse_{hoy}.xlsx")

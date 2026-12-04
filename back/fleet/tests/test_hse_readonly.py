@@ -278,6 +278,43 @@ class HseReadsTheFleetTests(HseFixtureMixin, APITestCase):
                 self.assertIn(campo, ficha)
         self.assertEqual(ficha["contract_start_date"], self.contract.start_date.isoformat())
         self.assertEqual(ficha["contract_end_date"], self.contract.planned_end_date.isoformat())
+        # Y el resto de campos HSE: el fin real (vacío con el contrato
+        # vigente), el proyecto y la tarjeta —que antes se le recortaban—, el
+        # kilometraje mensual y el consumo mensual estimado.
+        self.assertIsNone(ficha["contract_real_end_date"])
+        for campo in (
+            "company_display",
+            "project_display",
+            "site_display",
+            "country_display",
+            "fuel_card",
+            "km_start",
+            "km_end",
+            "km_month",
+            "km_month_from",
+            "fuel_month_estimate",
+        ):
+            with self.subTest(campo=campo):
+                self.assertIn(campo, ficha)
+        # Lo que sigue sin viajar: el CECO y la carpeta de Drive.
+        for campo in ("cost_center", "business_unit", "drive_folder_url"):
+            with self.subTest(campo=campo):
+                self.assertNotIn(campo, ficha)
+
+    def test_monthly_mileage_and_estimated_consumption(self):
+        """Lo recorrido en el mes de la última lectura, y su consumo estimado."""
+        KmReading.objects.create(vehicle=self.v2, reading_date=date(2026, 9, 20), km_reading=600)
+        ficha = self.client.get(f"{API}/vehicles/{self.v2.pk}/").data
+        # 600 − 100 (la última de agosto, que es de donde cuenta septiembre).
+        self.assertEqual(ficha["km_month"], 500)
+        self.assertEqual(ficha["km_month_from"], "2026-08-01")
+        # 500 km × 0,06 por cada 100 (el consumo se guarda con dos decimales).
+        self.assertEqual(ficha["fuel_month_estimate"], "0.30")
+        # Y en el listado sale igual, con los mapas por respuesta.
+        fila = next(
+            r for r in self.client.get(f"{API}/vehicles/").data["results"] if r["id"] == self.v2.pk
+        )
+        self.assertEqual(fila["km_month"], 500)
 
     def test_reads_readings_and_fuel_of_the_whole_fleet(self):
         """Lo único que sigue abierto además de los vehículos."""

@@ -3,7 +3,7 @@ import { useAppLang } from '@flota/ui/i18n'
 const es = {
   title: 'Espacio de erratas',
   subtitle:
-    'Registros desactivados: restaurables por la administración; el borrado definitivo es exclusivo del superusuario.',
+    'Registros desactivados: la administración los restaura o los elimina definitivamente.',
   loading: 'Cargando…',
   empty: 'No hay erratas: ningún registro desactivado. ✓',
   emptyType: 'Sin erratas de este tipo.',
@@ -73,7 +73,7 @@ const es = {
   typeInfoFallback: 'Registros desactivados de este tipo.',
   alertTitle: 'Qué es el borrado definitivo',
   alertBody:
-    'Aquí se listan los registros desactivados (no eliminados). La administración puede restaurarlos; solo el superusuario puede eliminarlos definitivamente. El borrado definitivo es irreversible y queda auditado.',
+    'Aquí se listan los registros desactivados (no eliminados). La administración puede restaurarlos o eliminarlos definitivamente. El borrado definitivo es irreversible y queda auditado.',
   columns: {
     label: 'Registro',
     deactivatedAt: 'Desactivado el',
@@ -86,7 +86,7 @@ const es = {
 const en: typeof es = {
   title: 'Errata space',
   subtitle:
-    'Deactivated records: admins can restore them; permanent deletion is superuser-only.',
+    'Deactivated records: admins can restore them or delete them permanently.',
   loading: 'Loading…',
   empty: 'No errata: no deactivated records. ✓',
   emptyType: 'No errata of this type.',
@@ -151,7 +151,7 @@ const en: typeof es = {
   typeInfoFallback: 'Deactivated records of this type.',
   alertTitle: 'What permanent deletion means',
   alertBody:
-    'These are deactivated (not deleted) records. Admins can restore them; only the superuser can delete them permanently. Permanent deletion is irreversible and audited.',
+    'These are deactivated (not deleted) records. Admins can restore them or delete them permanently. Permanent deletion is irreversible and audited.',
   columns: {
     label: 'Record',
     deactivatedAt: 'Deactivated on',

@@ -77,7 +77,10 @@ export interface Vehicle {
   supervisor_name: string
   business_unit: number | null
   country: number | null
+  /** País y proyecto por nombre: HSE no lee los catálogos. */
+  country_display: string | null
   project: number | null
+  project_display: string | null
   cost_center: number | null
   /** GAP-4: sede/oficina cuando no está en obra. */
   site: number | null
@@ -99,6 +102,16 @@ export interface Vehicle {
    * contrato). El resto del contrato se sigue consultando en su endpoint. */
   contract_start_date: string | null
   contract_end_date: string | null
+  /** El fin REAL de ese contrato: vacío mientras siga vigente (sin
+   * contrato vigente manda el último cerrado, que es el que lo trae). */
+  contract_real_end_date: string | null
+  /** Kilometraje mensual: lo recorrido en el mes de la última lectura, y
+   * desde qué lectura (de un mes anterior) se cuenta. `null` sin las dos. */
+  km_month: number | null
+  km_month_from: string | null
+  /** Consumo mensual ESTIMADO (l o kWh): esos km por el último consumo
+   * medio anotado. No hay litros repostados que sumar. */
+  fuel_month_estimate: string | null
   /** Última lectura de km: cuántos y de cuándo (y si la estimó el sistema).
    * Como el gasto del mes, la resuelve el back en bloque para el listado: la
    * tabla del panel pinta el odómetro y cuánto lleva sin leerse. */

@@ -134,7 +134,7 @@ Web/VAPID y **email** enrutado por tipo), **incidencias** (`Incident`),
 (`VehicleRequest`), **plantillas de correo** (`EmailTemplate`/`EmailSignature`/
 `EmailLog`, gestor con editor enriquecido) y el **soft-delete N7**: nada se
 borra — se desactiva con motivo y pasa al espacio de erratas (restaurable;
-purga solo del superusuario). Todo es administrable desde `/admin/` y expuesto por **API REST
+purga de la administración). Todo es administrable desde `/admin/` y expuesto por **API REST
 versionada** bajo `/api/v1/` (acotada por rol); ver la tabla de endpoints y los
 trabajos programados en [`back/README.md`](./back/README.md). El esquema completo
 en [`ERD.md`](docs/ERD.md) / [`schema.dbml`](./schema.dbml).

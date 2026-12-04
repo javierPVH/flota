@@ -122,6 +122,29 @@ describe('TableWithPanel', () => {
       ])
     })
 
+    it('un grupo plegable se comprime a su primera columna y vuelve', () => {
+      pintar({ collapsibleColumnGroups: true })
+      fireEvent.click(screen.getByRole('button', { name: 'Comprimir el grupo Kilometraje' }))
+      const grupos = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader')
+      expect(grupos[0]).toHaveAttribute('colspan', '1')
+      expect(grupos[1]).toHaveAttribute('colspan', '2')
+      // Se queda la primera del grupo; la otra deja de pintarse.
+      expect(screen.getByText('Última lectura')).toBeInTheDocument()
+      expect(screen.queryByText('Kilómetros')).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Desplegar el grupo Kilometraje' }))
+      expect(screen.getByText('Kilómetros')).toBeInTheDocument()
+    })
+
+    it('expandida, cada columna lleva su ancho y la tabla puede desbordar', () => {
+      const { container } = pintar({ wideColumns: true, wideColumnMinWidth: 120 })
+      const cols = container.querySelectorAll('col')
+      expect(cols).toHaveLength(WIDE_COLUMNS.length)
+      // «Última lectura» son 14 letras: pide más que el mínimo.
+      expect(parseInt((cols[1] as HTMLElement).style.width, 10)).toBeGreaterThan(120)
+      expect(container.querySelector('table')?.style.width).toMatch(/^max\(100%, \d+px\)$/)
+    })
+
     it('sin grupos no se pinta ninguna fila de más', () => {
       pintar({ columnGroups: undefined })
       expect(within(screen.getAllByRole('row')[0]).getByText('Matrícula')).toBeInTheDocument()

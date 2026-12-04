@@ -106,7 +106,12 @@ from .scoping import (
     view_denied,
     view_needs_grant,
 )
-from .selectors import current_contract_map, current_driver_map, latest_reading_map
+from .selectors import (
+    current_driver_map,
+    latest_reading_map,
+    month_baseline_reading_map,
+    service_contract_map,
+)
 from .services import (
     document_requests,
     document_supply,
@@ -223,10 +228,9 @@ HSE_HIDDEN_VEHICLE_FIELDS = (
     "next_itv_date",
     "next_itv_manual",
     "itv_postal_code",
-    # Tampoco la organización interna ni lo que es de gestión: su tabla no
-    # los pinta, y el permiso tiene que decir lo mismo que la pantalla.
-    "fuel_card",
-    "project",
+    # Tampoco lo que es de gestión: su tabla no lo pinta, y el permiso tiene
+    # que decir lo mismo que la pantalla. El **proyecto** y la **tarjeta de
+    # combustible** sí viajan: son columna de su tabla (campos HSE).
     "cost_center",
     "business_unit",
     "drive_folder_url",
@@ -268,6 +272,14 @@ class VehicleSerializer(serializers.ModelSerializer):
     # coste—. El resto del contrato se sigue consultando en su endpoint.
     contract_start_date = serializers.SerializerMethodField()
     contract_end_date = serializers.SerializerMethodField()
+    # El fin REAL del mismo contrato (vacío mientras siga vigente).
+    contract_real_end_date = serializers.SerializerMethodField()
+    # Kilometraje mensual (lo recorrido en el mes de la última lectura, y desde
+    # qué lectura se cuenta) y consumo mensual ESTIMADO: campos de HSE, que se
+    # calculan con los mismos mapas por respuesta que el resto.
+    km_month = serializers.SerializerMethodField()
+    km_month_from = serializers.SerializerMethodField()
+    fuel_month_estimate = serializers.SerializerMethodField()
     # N5: marca/modelo por catálogo. Los CharField legados pasan a opcionales
     # (se rellenan desde las FKs); los fronts leen brand/model como siempre.
     brand = serializers.CharField(required=False, allow_blank=False, max_length=50)
@@ -276,6 +288,10 @@ class VehicleSerializer(serializers.ModelSerializer):
     fuel = serializers.CharField(required=False, allow_blank=True, max_length=60)
     site_display = serializers.StringRelatedField(source="site", read_only=True)
     company_display = serializers.StringRelatedField(source="company", read_only=True)
+    # País y proyecto por nombre: HSE no lee los catálogos (403), así que el
+    # id a secas no le serviría para pintar su columna.
+    country_display = serializers.StringRelatedField(source="country", read_only=True)
+    project_display = serializers.StringRelatedField(source="project", read_only=True)
     # Alta transaccional (HU-1.3): contrato y conductor OPCIONALES en el POST;
     # con `km_start` se registra además la primera lectura. Solo en el alta —
     # editar contrato/conductor/kilometraje va por sus flujos propios.
@@ -309,7 +325,9 @@ class VehicleSerializer(serializers.ModelSerializer):
             "supervisor_name",
             "business_unit",
             "country",
+            "country_display",
             "project",
+            "project_display",
             "cost_center",
             "site",
             "site_display",
@@ -340,6 +358,10 @@ class VehicleSerializer(serializers.ModelSerializer):
             "km_estimated",
             "contract_start_date",
             "contract_end_date",
+            "contract_real_end_date",
+            "km_month",
+            "km_month_from",
+            "fuel_month_estimate",
             "drive_folder_url",
             "drive_folder_id",
             "contract",
@@ -365,6 +387,10 @@ class VehicleSerializer(serializers.ModelSerializer):
             "km_estimated",
             "contract_start_date",
             "contract_end_date",
+            "contract_real_end_date",
+            "km_month",
+            "km_month_from",
+            "fuel_month_estimate",
             "drive_folder_url",
             "drive_folder_id",
             "created_at",
@@ -463,15 +489,45 @@ class VehicleSerializer(serializers.ModelSerializer):
         return bool(reading.estimated) if reading else False
 
     def _current_contract(self, obj: Vehicle):
-        """Contrato vigente del vehículo (un coche propio no tiene)."""
-        return self._response_map("_current_contracts", obj, current_contract_map).get(obj.id)
+        """Contrato de servicio del vehículo: el vigente o, sin él, el último
+        cerrado —que es el único que puede traer fin real— (un coche propio no
+        tiene ninguno)."""
+        return self._response_map("_current_contracts", obj, service_contract_map).get(obj.id)
+
+    def get_contract_real_end_date(self, obj: Vehicle) -> str | None:
+        contract = self._current_contract(obj)
+        return contract.end_date.isoformat() if contract and contract.end_date else None
+
+    def _month_baseline(self, obj: Vehicle):
+        """Última lectura anterior al mes de la última: de ahí cuenta el mes."""
+        return self._response_map("_month_baselines", obj, month_baseline_reading_map).get(obj.id)
+
+    def get_km_month(self, obj: Vehicle) -> int | None:
+        from .services.metrics import monthly_km
+
+        return monthly_km(self._latest_reading(obj), self._month_baseline(obj))
+
+    def get_km_month_from(self, obj: Vehicle) -> str | None:
+        """Desde qué lectura se cuenta el mes (solo si hay cifra que explicar)."""
+        if self.get_km_month(obj) is None:
+            return None
+        return self._month_baseline(obj).reading_date.isoformat()
+
+    def get_fuel_month_estimate(self, obj: Vehicle) -> str | None:
+        from .services.metrics import decimal_str, monthly_fuel_estimate
+
+        return decimal_str(
+            monthly_fuel_estimate(
+                self.get_km_month(obj), self._fuel_latest(obj).get("avg_consumption")
+            )
+        )
 
     def get_contract_start_date(self, obj: Vehicle) -> str | None:
         contract = self._current_contract(obj)
         return contract.start_date.isoformat() if contract and contract.start_date else None
 
     def get_contract_end_date(self, obj: Vehicle) -> str | None:
-        """El fin PREVISTO: el real cierra el contrato y deja de ser vigente."""
+        """El fin PREVISTO; el real va aparte (`contract_real_end_date`)."""
         contract = self._current_contract(obj)
         return (
             contract.planned_end_date.isoformat()

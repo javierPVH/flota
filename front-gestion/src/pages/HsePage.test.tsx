@@ -41,6 +41,24 @@ const ACTIVO = {
   fuel_avg_consumption: '6.80',
   fuel_avg_date: `${MES}-18`,
   fuel: 'Diésel',
+  // El resto de campos HSE.
+  year: 2024,
+  veh_use: 'passengers',
+  type: 'car',
+  market_segment: 'med_low',
+  size: 'medium',
+  property: 'renting',
+  company_display: 'Gransolar',
+  project_display: 'Planta Sur',
+  site_display: 'Oficina Almería',
+  country_display: 'España',
+  contract_real_end_date: null,
+  km_start: 12,
+  km_month: 1530,
+  km_month_from: '2026-08-31',
+  km_end: null,
+  fuel_card: true,
+  fuel_month_estimate: '104.04',
 }
 /** Parado: no sale en «Vehículos» (solo los que ruedan), sí en «Lecturas». */
 const PARADO = {
@@ -163,10 +181,65 @@ describe('HsePage (cómo se usa la flota, de solo lectura)', () => {
 
     const cabeceras = screen.getAllByRole('columnheader').map((th) => th.textContent ?? '')
     expect(cabeceras.join(' ')).not.toMatch(EXCLUIDO)
-    // Y sí las diez que pide HSE.
-    for (const columna of ['Matrícula', 'Marca', 'Modelo', 'Estado', 'Fecha de inicio']) {
-      expect(cabeceras.join(' ')).toContain(columna)
+    // Y sí todos los campos HSE.
+    for (const columna of [
+      'Estado',
+      'Matrícula',
+      'Empresa',
+      'Proyecto',
+      'Proyecto obra/sede',
+      'País',
+      'Marca',
+      'Modelo',
+      'Combustible',
+      'Año de fabricación',
+      'Fecha de inicio',
+      'Fin previsto',
+      'Fin real',
+      'Uso del vehículo',
+      'Tipo de vehículo',
+      'Segmento de mercado',
+      'Tamaño',
+      'Propiedad',
+      'Km inicial',
+      'Km mensual',
+      'Km de devolución',
+      'Tarjeta',
+      'Consumo mensual (est.)',
+    ]) {
+      expect(cabeceras, columna).toContain(columna)
     }
+  })
+
+  it('la fila trae los campos HSE: clasificación, organización, km y consumo del mes', async () => {
+    renderPage()
+    const fila = (await screen.findByText('1234KLM')).closest('tr') as HTMLElement
+
+    // Los enumerados salen con su etiqueta, no con el código del back.
+    for (const texto of [
+      'Diésel',
+      '2024',
+      'Pasajeros',
+      'Turismo',
+      'Mediano inferior',
+      'Mediano',
+      'Renting',
+      'Gransolar',
+      'Planta Sur',
+      'Oficina Almería',
+      'España',
+      'Sí',
+    ]) {
+      expect(within(fila).getByText(texto), texto).toBeInTheDocument()
+    }
+    // El kilometraje mensual dice entre qué dos lecturas se ha contado.
+    const kmMes = within(fila).getByText('1.530 km')
+    expect(kmMes).toHaveAttribute('title', expect.stringContaining('31 ago 2026'))
+    // Y el consumo mensual, que es una estimación.
+    expect(within(fila).getByText('104,04')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Estimado'),
+    )
   })
 
   it('encima de las columnas, una cabecera que dice de qué va cada tramo', async () => {
@@ -176,14 +249,14 @@ describe('HsePage (cómo se usa la flota, de solo lectura)', () => {
     const grupos = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader')
     expect(grupos.map((th) => th.textContent)).toEqual([
       'Vehículo',
+      'Organización',
       'Contrato',
       'Kilometraje',
       'Combustible',
     ])
-    // Las dos parejas de la derecha son una fecha y una cifra cada una: sin
-    // esta fila, «Última lectura» y «Último consumo» se leen igual.
-    expect(grupos[2]).toHaveAttribute('colspan', '2')
-    expect(grupos[3]).toHaveAttribute('colspan', '2')
+    // Cada tramo abarca SUS columnas: sin esta fila, «Última lectura» y
+    // «Último consumo» se leen igual.
+    expect(grupos.map((th) => th.getAttribute('colspan'))).toEqual(['11', '4', '3', '5', '4'])
   })
 
   describe('cada coche despliega su histórico', () => {

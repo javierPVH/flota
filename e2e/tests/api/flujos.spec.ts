@@ -357,7 +357,7 @@ test('un catálogo: admin escribe, gestión solo lee, y nada se borra (N7)', asy
     id: marca.id,
   })
   expect(restaurada.ok(), await restaurada.text()).toBeTruthy()
-  // Purgar es solo del superusuario: sara no, admin sí (tras volver a borrarla).
+  // Purgar es de la administración: sara no, admin sí (tras volver a borrarla).
   expect((await deleteReq(admin, `/api/v1/brands/${marca.id}/`)).status()).toBe(204)
   expect(
     (await postJson(sara, '/api/v1/erratas/purge/', { type: tipo!.type, id: marca.id })).status(),

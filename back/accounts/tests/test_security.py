@@ -93,7 +93,7 @@ class ThrottleConfigTests(TestCase):
 class SuperuserProtectionTests(TestCase):
     """C2: el superusuario del purge N7 no se toca desde un admin normal.
 
-    Es el único rol que puede BORRAR de verdad (`/erratas/purge/`). Sin esta
+    Era el único que podía BORRAR de verdad (`/erratas/purge/`, hoy de admin). Sin esta
     frontera, un admin le fijaba una contraseña, entraba como él y purgaba.
     """
 

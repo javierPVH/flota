@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import date
 
-from django.db.models import F, Q, Window
-from django.db.models.functions import RowNumber
+from django.db.models import Case, DateField, F, OuterRef, Q, Subquery, Value, When, Window
+from django.db.models.functions import RowNumber, TruncMonth
 from django.utils import timezone
 
 from .models import Assignment, Contract, KmReading, VehicleLink
@@ -157,6 +157,69 @@ def current_contract_map(vehicle_ids: Iterable[int]) -> dict[int, Contract]:
                 RowNumber(),
                 partition_by=[F("vehicle_id")],
                 order_by=[F("start_date").desc(nulls_last=True), F("id").desc()],
+            )
+        )
+        .filter(_pos=1)
+    }
+
+
+def service_contract_map(vehicle_ids: Iterable[int]) -> dict[int, Contract]:
+    """`{vehicle_id: contrato de SERVICIO}`: el vigente o, sin él, el último cerrado.
+
+    Es lo que mira HSE —inicio, fin previsto y **fin real**—: con solo el
+    vigente (`current_contract_map`) el fin real no podía salir nunca, porque
+    tenerlo es justo lo que hace que un contrato deje de ser vigente. Manda el
+    vigente; si no hay, el de `start_date` más reciente. Una consulta.
+    """
+    return {
+        contract.vehicle_id: contract
+        for contract in Contract.objects.filter(vehicle_id__in=list(vehicle_ids), is_active=True)
+        .annotate(
+            _cerrado=Case(When(end_date__isnull=True, then=Value(0)), default=Value(1)),
+        )
+        .annotate(
+            _pos=Window(
+                RowNumber(),
+                partition_by=[F("vehicle_id")],
+                order_by=[
+                    F("_cerrado").asc(),
+                    F("start_date").desc(nulls_last=True),
+                    F("id").desc(),
+                ],
+            )
+        )
+        .filter(_pos=1)
+    }
+
+
+def month_baseline_reading_map(vehicle_ids: Iterable[int]) -> dict[int, KmReading]:
+    """`{vehicle_id: última lectura ANTERIOR al mes de su última lectura}`.
+
+    Es el punto de partida del **kilometraje mensual**: lo recorrido en el mes
+    de la última lectura es esa lectura menos esta. Mismo criterio de «válida»
+    que `latest_reading_map` y, como allí, una fila por vehículo: el tope (el
+    día 1 del mes de la última) es distinto en cada coche, así que lo resuelve
+    una subconsulta correlada y no un corte común. Sin lectura anterior a ese
+    mes, el coche no tiene clave.
+    """
+    validas = KmReading.objects.filter(km_reading__isnull=False, is_active=True).exclude(
+        reading_date__isnull=True
+    )
+    ultima = (
+        validas.filter(vehicle_id=OuterRef("vehicle_id"))
+        .order_by("-reading_date", "-id")
+        .values("reading_date")[:1]
+    )
+    return {
+        reading.vehicle_id: reading
+        for reading in validas.filter(vehicle_id__in=list(vehicle_ids))
+        .annotate(_tope=TruncMonth(Subquery(ultima, output_field=DateField())))
+        .filter(reading_date__lt=F("_tope"))
+        .annotate(
+            _pos=Window(
+                RowNumber(),
+                partition_by=[F("vehicle_id")],
+                order_by=[F("reading_date").desc(), F("id").desc()],
             )
         )
         .filter(_pos=1)

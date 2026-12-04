@@ -20,7 +20,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdmin, IsSuperuser
+from accounts.permissions import IsAdmin
 from core.pagination import StandardResultsPagination
 
 from .models import (
@@ -492,7 +492,11 @@ def _cascade_report(obj) -> list[dict]:
 
 
 class ErratasPurgeView(APIView):
-    """POST /api/v1/erratas/purge/ {type, id} — borrado REAL, solo superusuario.
+    """POST /api/v1/erratas/purge/ {type, id} — borrado REAL, administración.
+
+    Era exclusivo del superusuario; RFC-005 lo abre al rol admin, que es quien
+    da de alta por error y quien tiene que poder deshacerlo. Sigue siendo la
+    única vía de borrado real y solo alcanza lo YA desactivado (erratas).
 
     Dos pasos (A3): sin `confirm`, devuelve el **informe de impacto** de la
     cascada y no borra nada; con `confirm: true`, borra. Queda auditado por
@@ -500,10 +504,14 @@ class ErratasPurgeView(APIView):
     modelos registrados).
     """
 
-    permission_classes = [IsSuperuser]
+    permission_classes = [IsAdmin]
 
     def post(self, request):
         kind, obj = _resolve(request)
+        # Lo mismo que al restaurar (AUTH-7) y al desactivar (C2): la cuenta
+        # de superusuario no la toca un administrador normal.
+        if kind == "users" and obj.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied("Solo un superusuario puede eliminar a otro superusuario.")
         cascade = _cascade_report(obj)
         # Un documento tiene además su archivo en Drive (o en disco): purgarlo
         # lo borra también de allí, y el informe lo avisa.

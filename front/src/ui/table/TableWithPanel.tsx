@@ -180,6 +180,20 @@ export interface TableWithPanelProps<RowType extends object> {
    * fila no se pinta.
    */
   columnGroups?: TableColumnGroup[]
+  /**
+   * Los grupos de `columnGroups` se pliegan EN HORIZONTAL: cada rótulo lleva
+   * una flecha y, plegado, el grupo se queda en su primera columna (la que lo
+   * nombra en la fila: la matrícula, la empresa…). No esconde columnas del
+   * selector: es una vista, no una preferencia.
+   */
+  collapsibleColumnGroups?: boolean
+  /**
+   * Tabla EXPANDIDA: cada columna toma el ancho que pide su rótulo (al menos
+   * `wideColumnMinWidth`) y la tabla desborda con scroll horizontal, en vez de
+   * repartir el ancho de la pantalla entre todas y dejar los rótulos en «M…».
+   */
+  wideColumns?: boolean
+  wideColumnMinWidth?: number
 }
 
 interface DateFilterState {
@@ -243,6 +257,8 @@ interface TableWithPanelCopy {
   expandRow: string
   collapseRow: string
   columnTools: string
+  collapseColumnGroup: (label: string) => string
+  expandColumnGroup: (label: string) => string
   close: string
 }
 
@@ -420,8 +436,33 @@ export function TableWithPanel<RowType extends object>({
   canExpandRow,
   expanderInFirstCell = false,
   columnGroups,
+  collapsibleColumnGroups = false,
+  wideColumns = false,
+  wideColumnMinWidth = 130,
 }: TableWithPanelProps<RowType>) {
   const tableSortScope = useId()
+  // Grupos de columnas plegados en horizontal (por clave de grupo).
+  const [collapsedColumnGroups, setCollapsedColumnGroups] = useState<ReadonlySet<string>>(new Set())
+  const toggleColumnGroup = (key: string) =>
+    setCollapsedColumnGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  // Ancho visible del contenedor con scroll: en la tabla expandida, lo que se
+  // despliega bajo una fila se ciñe a él en vez de medir lo que mide la tabla.
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const node = scrollRef.current
+    if (!wideColumns || !node) return undefined
+    const medir = () => node.style.setProperty('--table-scroll-w', `${node.clientWidth}px`)
+    medir()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(medir)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [wideColumns])
   // N4: filas abiertas + filas ya montadas (el contenido no se desmonta al
   // plegar: conserva cargas perezosas y permite animar el cierre).
   const [openExpandedRows, setOpenExpandedRows] = useState<ReadonlySet<string>>(new Set())
@@ -559,11 +600,36 @@ export function TableWithPanel<RowType extends object>({
     : defaultDateColumnKey
 
   const visibleColumns = useMemo(() => {
-    return effectiveOrderedColumnKeys
+    const shown = effectiveOrderedColumnKeys
       .map((key) => columnByKey.get(key))
       .filter((column): column is TableWithPanelColumn<RowType> => Boolean(column))
       .filter((column) => !effectiveHiddenColumnKeys.has(column.key))
-  }, [columnByKey, effectiveHiddenColumnKeys, effectiveOrderedColumnKeys])
+    if (!collapsibleColumnGroups || !columnGroups?.length || collapsedColumnGroups.size === 0) {
+      return shown
+    }
+    // Un grupo plegado se queda en su PRIMERA columna visible.
+    const grupoDe = new Map<string, string>()
+    columnGroups.forEach((group) => {
+      if (collapsedColumnGroups.has(group.key)) {
+        group.columnKeys.forEach((key) => grupoDe.set(key, group.key))
+      }
+    })
+    const yaPintado = new Set<string>()
+    return shown.filter((column) => {
+      const grupo = grupoDe.get(column.key)
+      if (!grupo) return true
+      if (yaPintado.has(grupo)) return false
+      yaPintado.add(grupo)
+      return true
+    })
+  }, [
+    collapsedColumnGroups,
+    collapsibleColumnGroups,
+    columnByKey,
+    columnGroups,
+    effectiveHiddenColumnKeys,
+    effectiveOrderedColumnKeys,
+  ])
 
   /** Los tramos de la cabecera de grupos, calculados sobre las columnas que se
    *  ven y en su orden: columnas contiguas del mismo grupo son un tramo, y lo
@@ -1241,6 +1307,21 @@ export function TableWithPanel<RowType extends object>({
   const expanderColumn = Boolean(renderExpandedRow) && !expanderInFirstCell
   const bodyColSpan = visibleColumns.length + (expanderColumn ? 1 : 0)
 
+  // Tabla expandida: el ancho de cada columna lo pide su rótulo (mayúsculas a
+  // .78rem ≈ 9px por letra, más la flecha de herramientas y el relleno), salvo
+  // que la columna traiga el suyo o el usuario la haya arrastrado.
+  const wideWidths = wideColumns
+    ? visibleColumns.map((column) => {
+      const dragged = columnWidths[column.key]
+      if (dragged !== undefined) return dragged
+      if (typeof column.width === 'number') return column.width
+      return Math.max(wideColumnMinWidth, Math.round(String(column.label).length * 9 + 58))
+    })
+    : null
+  const wideTotal = wideWidths
+    ? wideWidths.reduce((sum, width) => sum + width, 0) + (expanderColumn ? 40 : 0)
+    : 0
+
   /** Fila de datos + (si aplica) su fila expandida animada. Compartido por el
    * render agrupado por meses y el plano. */
   /** Fila separadora de un grupo (año o mes): ocupa TODAS las columnas y pliega.
@@ -1367,7 +1448,13 @@ export function TableWithPanel<RowType extends object>({
         {puedeAbrir && renderExpandedRow && mountedExpandedRows.has(resolvedRowKey) && (
           <tr className={styles.expandedRow}>
             <td colSpan={bodyColSpan}>
-              <div className={cx(styles.expandOuter, isOpen && styles.expandOuterOpen)}>
+              <div
+                className={cx(
+                  styles.expandOuter,
+                  isOpen && styles.expandOuterOpen,
+                  wideColumns && styles.expandOuterWide,
+                )}
+              >
                 <div className={styles.expandInner}>
                   <div className={styles.expandContent}>{renderExpandedRow(row, index)}</div>
                 </div>
@@ -1648,6 +1735,7 @@ export function TableWithPanel<RowType extends object>({
       )}
 
       <div
+        ref={scrollRef}
         className={cx(
           styles.tableScroll,
           fillAvailableHeight && styles.tableScrollFillAvailable,
@@ -1655,7 +1743,20 @@ export function TableWithPanel<RowType extends object>({
           fixedHeight && styles.tableScrollFixedHeight,
         )}
       >
-        <table className={styles.dataTable}>
+        <table
+          className={styles.dataTable}
+          style={wideWidths ? { width: `max(100%, ${wideTotal}px)` } : undefined}
+        >
+          {wideWidths && (
+            // Con `table-layout: fixed` y una primera fila de `colSpan` (la de
+            // grupos), los anchos solo se respetan si los dice un <colgroup>.
+            <colgroup>
+              {expanderColumn && <col style={{ width: '40px' }} />}
+              {visibleColumns.map((column, index) => (
+                <col key={column.key} style={{ width: `${wideWidths[index]}px` }} />
+              ))}
+            </colgroup>
+          )}
           <thead className={headerGroupSpans.length > 0 ? styles.theadGrouped : undefined}>
             {headerGroupSpans.length > 0 && (
               <tr className={styles.groupHeaderRow}>
@@ -1666,10 +1767,31 @@ export function TableWithPanel<RowType extends object>({
                       key={`${group.key}-${index}`}
                       scope="colgroup"
                       colSpan={span}
-                      className={styles.groupHeaderCell}
+                      className={cx(
+                        styles.groupHeaderCell,
+                        collapsibleColumnGroups && styles.groupHeaderCellCollapsible,
+                        collapsedColumnGroups.has(group.key) && styles.groupHeaderCellCollapsed,
+                      )}
                       title={group.label}
                     >
-                      {group.label}
+                      {collapsibleColumnGroups ? (
+                        <button
+                          type="button"
+                          className={styles.groupHeaderToggle}
+                          aria-expanded={!collapsedColumnGroups.has(group.key)}
+                          aria-label={
+                            collapsedColumnGroups.has(group.key)
+                              ? copy.expandColumnGroup(group.label)
+                              : copy.collapseColumnGroup(group.label)
+                          }
+                          onClick={() => toggleColumnGroup(group.key)}
+                        >
+                          {collapsedColumnGroups.has(group.key)
+                            ? <ChevronsRight size={13} aria-hidden />
+                            : <ChevronsLeft size={13} aria-hidden />}
+                          <span className={styles.groupHeaderToggleLabel}>{group.label}</span>
+                        </button>
+                      ) : group.label}
                     </th>
                   ) : (
                     // Un tramo sin grupo: hueco, pero tiene que ocupar su sitio

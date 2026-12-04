@@ -91,6 +91,13 @@ const es = {
     vehicles: 'Matrícula, marca o modelo…',
   },
   exportCsv: 'Exportar CSV',
+  tableWidth: {
+    label: 'Ancho de la tabla',
+    expand: 'Expandida',
+    contract: 'Ajustada',
+    expandHint: 'Da a cada columna el ancho de su cabecera; la tabla se recorre con scroll horizontal',
+    contractHint: 'Ajusta todas las columnas al ancho de la pantalla',
+  },
   loading: 'Cargando…',
   loadError: {
     vehicles: 'No se pudieron cargar los vehículos.',
@@ -112,12 +119,38 @@ const es = {
       lastReading: 'Kilómetros',
       lastFuelDate: 'Último consumo',
       lastFuel: 'Consumo medio',
+      // El resto de campos HSE (el levantamiento de HSE/renting).
+      fuelType: 'Combustible',
+      year: 'Año de fabricación',
+      vehUse: 'Uso del vehículo',
+      type: 'Tipo de vehículo',
+      segment: 'Segmento de mercado',
+      size: 'Tamaño',
+      property: 'Propiedad',
+      company: 'Empresa',
+      project: 'Proyecto',
+      site: 'Proyecto obra/sede',
+      country: 'País',
+      realEnd: 'Fin real',
+      kmStart: 'Km inicial',
+      kmMonth: 'Km mensual',
+      kmEnd: 'Km de devolución',
+      fuelCard: 'Tarjeta',
+      fuelMonth: 'Consumo mensual (est.)',
+      yes: 'Sí',
+      no: 'No',
+      // Los dos calculados se explican en el `title` de su celda.
+      kmMonthTitle: (from: string, to: string) =>
+        `Lo recorrido entre la lectura del ${from} y la del ${to}.`,
+      fuelMonthTitle:
+        'Estimado: los km del mes por el último consumo medio anotado (litros, o kWh en un eléctrico). No son litros repostados.',
     },
     // La cabecera de arriba: de qué habla cada tramo de columnas. Las dos
     // fechas de la derecha se leen igual («Última lectura», «Último consumo»)
     // y lo que las distingue es justo esto.
     groups: {
       vehicle: 'Vehículo',
+      organisation: 'Organización',
       contract: 'Contrato',
       km: 'Kilometraje',
       fuel: 'Combustible',
@@ -137,7 +170,7 @@ const es = {
       },
       vehicles: {
         label: 'Vehículos',
-        description: 'Un coche activo por fila, con sus fechas de servicio, su última lectura y su último consumo.',
+        description: 'Un coche activo por fila, con todos los campos HSE: clasificación, organización, fechas de servicio, kilometraje y consumo.',
       },
       readings: {
         label: 'Kilometraje',
@@ -231,6 +264,13 @@ const en: typeof es = {
     vehicles: 'Plate, make or model…',
   },
   exportCsv: 'Export CSV',
+  tableWidth: {
+    label: 'Table width',
+    expand: 'Expanded',
+    contract: 'Fitted',
+    expandHint: 'Gives each column the width of its header; scroll the table sideways',
+    contractHint: 'Fits every column to the screen width',
+  },
   loading: 'Loading…',
   loadError: {
     vehicles: 'Could not load the vehicles.',
@@ -252,9 +292,32 @@ const en: typeof es = {
       lastReading: 'Mileage',
       lastFuelDate: 'Last consumption',
       lastFuel: 'Average consumption',
+      fuelType: 'Fuel',
+      year: 'Year of manufacture',
+      vehUse: 'Vehicle use',
+      type: 'Vehicle type',
+      segment: 'Market segment',
+      size: 'Size',
+      property: 'Ownership',
+      company: 'Company',
+      project: 'Project',
+      site: 'Project site / office',
+      country: 'Country',
+      realEnd: 'Actual end',
+      kmStart: 'Initial mileage',
+      kmMonth: 'Monthly mileage',
+      kmEnd: 'Return mileage',
+      fuelCard: 'Fuel card',
+      fuelMonth: 'Monthly consumption (est.)',
+      yes: 'Yes',
+      no: 'No',
+      kmMonthTitle: (from, to) => `Driven between the reading of ${from} and that of ${to}.`,
+      fuelMonthTitle:
+        'Estimate: the month’s mileage times the last recorded average consumption (litres, or kWh for an electric vehicle). Not litres refuelled.',
     },
     groups: {
       vehicle: 'Vehicle',
+      organisation: 'Organisation',
       contract: 'Contract',
       km: 'Mileage',
       fuel: 'Fuel',
@@ -270,7 +333,7 @@ const en: typeof es = {
       },
       vehicles: {
         label: 'Vehicles',
-        description: 'One active vehicle per row, with its service dates, its last reading and its last consumption.',
+        description: 'One active vehicle per row, with every HSE field: classification, organisation, service dates, mileage and consumption.',
       },
       readings: {
         label: 'Mileage',

@@ -786,8 +786,12 @@ class FifthBatchTests(APITestCase):
     def test_el_hse_puro_no_recibe_la_organizacion_ni_deduce_personas(self):
         self.client.force_authenticate(self.hse)
         fila = self.client.get(f"/api/v1/vehicles/{self.vehicle.pk}/").data
-        for campo in ("fuel_card", "project", "cost_center", "business_unit", "drive_folder_url"):
+        for campo in ("cost_center", "business_unit", "drive_folder_url"):
             self.assertNotIn(campo, fila)
+        # El proyecto y la tarjeta de combustible SÍ viajan desde que son
+        # columna de su tabla (campos HSE del levantamiento).
+        for campo in ("fuel_card", "project_display"):
+            self.assertIn(campo, fila)
         self.assertEqual(fila["plate"], "B5-0001")
         # Ni buscando por el conductor ni filtrando por supervisor distingue coches.
         otro = Vehicle.objects.create(plate="B5-0003", brand="a", model="b")

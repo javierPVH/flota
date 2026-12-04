@@ -1415,7 +1415,7 @@ const es = (ui: Ui): TutorialCopy => {
               `«${er.restore}» lo devuelve tal como estaba.`,
               `«${er.purge}» lo borra para siempre. Antes avisa: «${er.cascadeIntro}»`,
             ],
-            note: `«${er.purge}» solo lo puede hacer el superusuario y no tiene vuelta atrás.`,
+            note: `«${er.purge}» no tiene vuelta atrás.`,
             shot: 'ajustes-borrado',
           },
           {
@@ -1468,7 +1468,7 @@ const es = (ui: Ui): TutorialCopy => {
           },
           {
             q: '¿Por qué no me sale «Eliminar definitivamente»?',
-            a: 'Borrar para siempre solo lo puede hacer el superusuario. El resto de la administración puede restaurar.',
+            a: 'La administración puede restaurar y también borrar para siempre, tras confirmar lo que se borra con ello.',
           },
           {
             q: '¿Por qué no puedo desactivar mi cuenta?',
@@ -2772,7 +2772,7 @@ const en = (ui: Ui): TutorialCopy => {
               `“${er.restore}” brings it back as it was.`,
               `“${er.purge}” deletes it for good. It warns first: “${er.cascadeIntro}”`,
             ],
-            note: `Only the superuser can use “${er.purge}”, and it cannot be undone.`,
+            note: `“${er.purge}” cannot be undone.`,
             shot: 'ajustes-borrado',
           },
           {
@@ -2825,7 +2825,7 @@ const en = (ui: Ui): TutorialCopy => {
           },
           {
             q: 'Why don’t I see “Delete permanently”?',
-            a: 'Only the superuser can delete for good. The rest of the administration can restore.',
+            a: 'The administration can restore and also delete for good, after confirming what goes with it.',
           },
           {
             q: 'Why can’t I deactivate my account?',

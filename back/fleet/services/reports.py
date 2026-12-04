@@ -53,9 +53,10 @@ from fleet.models.enums import (
 from fleet.scoping import readable_documents, users_for, vehicles_for
 from fleet.selectors import (
     active_link_q,
-    current_contract_map,
     current_driver_map,
     latest_reading_map,
+    month_baseline_reading_map,
+    service_contract_map,
 )
 from fleet.services.alerts import add_months
 
@@ -249,62 +250,115 @@ def _fuel_table(user, filters: dict | None = None, vehicle_ids=None) -> Table:
 
 
 def _hse_vehicles_table(user, filters: dict | None = None) -> Table:
-    """Los vehículos como los mira HSE: cómo se usa el coche, nada más.
+    """Los vehículos como los mira HSE: los campos de su levantamiento.
 
     Es la MISMA tabla que enseña su pantalla (`HsePage`), con sus mismas
     columnas y su mismo corte —solo los **activos**—, porque lo que se ve tiene
     que ser lo que se baja. Sin coste, sin conductor y sin ITV: eso no es de
-    HSE (ver `HseReadOnly`). Las fechas de servicio salen del contrato vigente,
-    y un coche propio no tiene, así que van vacías.
+    HSE (ver `HseReadOnly`). Las fechas de servicio salen del contrato vigente
+    (o, sin él, del último cerrado, que es el que trae fin real), y un coche
+    propio no tiene, así que van vacías. El **kilometraje mensual** es lo
+    recorrido en el mes de la última lectura y el **consumo mensual** es una
+    ESTIMACIÓN (esos km por el último consumo medio): no hay litros repostados.
     """
     vehicles = list(
-        vehicles_for(user, hse=True).filter(state=VehicleState.ACTIVE).order_by("plate")
+        vehicles_for(user, hse=True)
+        .filter(state=VehicleState.ACTIVE)
+        .select_related("company", "project", "site", "country")
+        .order_by("plate")
     )
     ids = [v.id for v in vehicles]
-    # Los tres mapas en bloque, como el listado: nada por fila.
-    from .metrics import fuel_latest_map
+    # Los mapas en bloque, como el listado: nada por fila.
+    from .metrics import fuel_latest_map, monthly_fuel_estimate, monthly_km
 
-    contracts = current_contract_map(ids)
+    contracts = service_contract_map(ids)
     readings = latest_reading_map(ids)
+    baselines = month_baseline_reading_map(ids)
     fuels = fuel_latest_map(ids)
     hoy = timezone.localdate()
     headers = [
         "Matrícula",
+        "Estado",
+        "Empresa",
+        "Proyecto",
+        "Proyecto obra/sede",
+        "País",
         "Marca",
         "Modelo",
-        "Estado",
+        "Combustible",
+        "Año de fabricación",
         "Fecha de inicio",
         "Fecha de fin prevista",
-        "Fecha de última lectura",
+        "Fecha de fin real",
+        "Uso del vehículo",
+        "Tipo de vehículo",
+        "Segmento de mercado",
+        "Tamaño del vehículo",
+        "Propiedad del vehículo",
+        "Kilometraje inicial",
+        "Kilometraje mensual",
+        "Kilometraje de devolución",
+        "Tarjeta de combustible",
+        "Consumo mensual estimado (l o kWh)",
+        HSE_COL_READING_DATE,
         "Última lectura (km)",
-        "Fecha de último consumo",
+        HSE_COL_FUEL_DATE,
         "Último consumo (l/100km o kWh/100km)",
         # Lo que HSE vigila es la ANTIGÜEDAD del dato (el semáforo de su
         # pantalla): en el Excel va como número para poder filtrar «> 30».
-        "Días desde la última lectura",
+        HSE_COL_READING_AGE,
     ]
+
+    def _n(value):
+        return value if value is not None else ""
+
     rows = []
     for v in vehicles:
         contract = contracts.get(v.id)
         reading = readings.get(v.id)
         fuel = fuels.get(v.id) or {}
+        km_mes = monthly_km(reading, baselines.get(v.id))
         rows.append(
             [
                 v.plate,
+                v.get_state_display(),
+                str(v.company) if v.company_id else "",
+                str(v.project) if v.project_id else "",
+                str(v.site) if v.site_id else "",
+                str(v.country) if v.country_id else "",
                 v.brand,
                 v.model,
-                v.get_state_display(),
+                v.fuel,
+                _n(v.year),
                 _d(contract.start_date) if contract else "",
                 _d(contract.planned_end_date) if contract else "",
+                _d(contract.end_date) if contract else "",
+                v.get_veh_use_display(),
+                v.get_type_display(),
+                v.get_market_segment_display(),
+                v.get_size_display(),
+                v.get_property_display(),
+                _n(v.km_start),
+                _n(km_mes),
+                _n(v.km_end),
+                "Sí" if v.fuel_card else "No",
+                _n(monthly_fuel_estimate(km_mes, fuel.get("avg_consumption"))),
                 _d(reading.reading_date) if reading else "",
                 reading.km_reading if reading and reading.km_reading is not None else "",
                 _d(fuel.get("reading_date")),
-                fuel.get("avg_consumption") if fuel.get("avg_consumption") is not None else "",
+                _n(fuel.get("avg_consumption")),
                 max(0, (hoy - reading.reading_date).days) if reading else "",
             ]
         )
     return (HSE_VEHICLES_TITLE, headers, rows)
 
+
+#: Las tres columnas de la hoja de vehículos de las que sale la portada. Se
+#: buscan por NOMBRE: la hoja ha crecido y un índice fijo se quedaba apuntando
+#: a otra columna sin que nada fallara.
+HSE_COL_READING_DATE = "Fecha de última lectura"
+HSE_COL_FUEL_DATE = "Fecha de último consumo"
+HSE_COL_READING_AGE = "Días desde la última lectura"
 
 #: Títulos de las hojas de HSE. `SUMMARY_TITLE` es la portada del Excel: el
 #: CSV (un único fichero plano) la salta y lleva la tabla principal.
@@ -325,9 +379,10 @@ def _hse_summary_table(vehiculos: Table, lecturas: Table) -> Table:
     """
     hoy = timezone.localdate()
     mes = hoy.strftime("%Y-%m")
-    _, _, filas = vehiculos
-    # Índices de la hoja de vehículos (ver `_hse_vehicles_table`).
-    col_lectura, col_consumo, col_dias = 6, 8, 10
+    _, cabeceras, filas = vehiculos
+    col_lectura = cabeceras.index(HSE_COL_READING_DATE)
+    col_consumo = cabeceras.index(HSE_COL_FUEL_DATE)
+    col_dias = cabeceras.index(HSE_COL_READING_AGE)
     total = len(filas)
     con_lectura = sum(1 for f in filas if str(f[col_lectura]).startswith(mes))
     con_consumo = sum(1 for f in filas if str(f[col_consumo]).startswith(mes))

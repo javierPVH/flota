@@ -169,7 +169,8 @@ class DeleteNeverRemovesRowsTests(APITestCase):
 
 
 class OnlySuperuserPurgesTests(APITestCase):
-    """El borrado real existe únicamente en Ajustes → Borrado, y con superusuario."""
+    """El borrado real existe únicamente en Ajustes → Borrado, y es de la
+    administración (RFC-005; antes, solo del superusuario)."""
 
     def setUp(self):
         self.admin = make_user("purge-admin", Role.ADMIN)
@@ -182,13 +183,40 @@ class OnlySuperuserPurgesTests(APITestCase):
         )
         self.reading.deactivate(by=self.admin, reason="errata")
 
-    def test_admin_cannot_purge(self):
+    def test_admin_purges_but_only_after_confirming(self):
         self.client.force_authenticate(self.admin)
         resp = self.client.post(
             reverse("erratas-purge"), {"type": "km-readings", "id": self.reading.pk}
         )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(resp.data["purged"])
+        self.assertTrue(KmReading.objects.filter(pk=self.reading.pk).exists())
+        resp = self.client.post(
+            reverse("erratas-purge"),
+            {"type": "km-readings", "id": self.reading.pk, "confirm": True},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(KmReading.objects.filter(pk=self.reading.pk).exists())
+
+    def test_field_roles_cannot_purge(self):
+        self.client.force_authenticate(make_user("purge-sup", Role.SUPERVISOR))
+        resp = self.client.post(
+            reverse("erratas-purge"),
+            {"type": "km-readings", "id": self.reading.pk, "confirm": True},
+        )
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
         self.assertTrue(KmReading.objects.filter(pk=self.reading.pk).exists())
+
+    def test_admin_cannot_purge_a_superuser(self):
+        self.superuser.is_active = False
+        self.superuser.save(update_fields=["is_active"])
+        self.client.force_authenticate(self.admin)
+        resp = self.client.post(
+            reverse("erratas-purge"),
+            {"type": "users", "id": self.superuser.pk, "confirm": True},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(type(self.superuser).objects.filter(pk=self.superuser.pk).exists())
 
     def test_superuser_purges_only_after_confirming_the_cascade(self):
         self.client.force_authenticate(self.superuser)

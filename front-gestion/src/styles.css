@@ -7600,3 +7600,17 @@ kbd {
   background: #f3f5f7;
 }
 .email-preview .email-settings-frame { min-height: 520px; }
+
+/* HSE: el conmutador de ancho de la tabla, en la barra de filtros (gris): va
+   sobre blanco y a la altura de los botones de al lado. */
+.hse-width-switch {
+  background: var(--color-surface, #fff);
+  align-self: center;
+}
+.hse-width-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  white-space: nowrap;
+}

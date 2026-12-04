@@ -67,6 +67,12 @@
   display: inline-flex
   align-items: center
   justify-content: center
+  // Icono + texto: dentro de un flex el espacio del JSX se colapsa y el
+  // icono quedaba pegado a la primera letra.
+  gap: .45rem
+
+  svg
+    flex: 0 0 auto
 
 .counterBadge
   display: inline-flex

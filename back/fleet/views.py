@@ -516,7 +516,17 @@ class VehicleViewSet(ScopedByVehicleMixin, viewsets.ModelViewSet):
             .get_queryset()
             # GAP-4: `site` viaja como nombre (site_display) → sin el join
             # sería una consulta por fila del listado.
-            .select_related("supervisor", "business_unit", "project", "cost_center", "site")
+            # Igual la sociedad, el país y el proyecto, que también viajan
+            # por nombre (`*_display`).
+            .select_related(
+                "supervisor",
+                "business_unit",
+                "project",
+                "cost_center",
+                "site",
+                "company",
+                "country",
+            )
         )
         # BG: ocultar las bajas es cosa del LISTADO. En una petición de detalle
         # —`retrieve` o cualquier acción sobre un vehículo concreto (`summary`,

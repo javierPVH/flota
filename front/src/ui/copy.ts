@@ -127,6 +127,8 @@ const es = {
     expandRow: 'Desplegar fila',
     collapseRow: 'Plegar fila',
     columnTools: 'Herramientas de columna',
+    collapseColumnGroup: (label: string) => `Comprimir el grupo ${label}`,
+    expandColumnGroup: (label: string) => `Desplegar el grupo ${label}`,
     close: 'Cerrar',
   },
   // R5-24: el guard de sesión (`RequireAuth`) también habla por el diccionario.
@@ -286,6 +288,8 @@ const en: typeof es = {
     expandRow: 'Expand row',
     collapseRow: 'Collapse row',
     columnTools: 'Column tools',
+    collapseColumnGroup: (label: string) => `Collapse the ${label} group`,
+    expandColumnGroup: (label: string) => `Expand the ${label} group`,
     close: 'Close',
   },
   auth: {

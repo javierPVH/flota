@@ -7,7 +7,7 @@ import {
 } from '@flota/ui/table'
 import { asErrorMessage, isAbortError } from '@flota/ui/http'
 import type { AppLanguage } from '@flota/ui/i18n'
-import { Download } from 'lucide-react'
+import { Download, Maximize2, Minimize2 } from 'lucide-react'
 
 import {
   fetchReportPreview,
@@ -32,6 +32,7 @@ import {
 } from '../format.ts'
 import { useLang } from '../i18n.tsx'
 import { useHseCopy } from '../translations/hse.ts'
+import { useVehicleFormCopy } from '../translations/vehicleForm.ts'
 import { useVehiclesCopy } from '../translations/vehicles.ts'
 import { daysSince, kmStaleTone } from '../vehicleTimeline.ts'
 import type { Vehicle } from '../types.ts'
@@ -403,6 +404,9 @@ export function HsePage() {
   const { language } = useLang()
   const etiqueta = useDomainLabels()
   const vt = useVehiclesCopy()
+  // Las etiquetas de los enumerados del coche (tipo, segmento...): las del
+  // formulario del vehiculo, para no llevar dos tablas del mismo enumerado.
+  const formCopy = useVehicleFormCopy()
   // Las cargas leen la copia por ref: cambiar de idioma no relanza nada.
   const tRef = useRef(t)
   useEffect(() => {
@@ -439,6 +443,9 @@ export function HsePage() {
   // Los coches parados no salen (esta vista es la de los que ruedan), pero sus
   // anotaciones existen y son un hecho del pasado: con esto se alcanzan.
   const [showStopped, setShowStopped] = useState(false)
+  // La tabla de vehículos nace EXPANDIDA: cada columna con el ancho de su
+  // rótulo y scroll horizontal. Contraída, reparte el ancho de la pantalla.
+  const [wideTable, setWideTable] = useState(true)
 
   const [report, setReport] = useState<ReportTable[] | null>(null)
   const [sheet, setSheet] = useState(0)
@@ -596,6 +603,36 @@ export function HsePage() {
   const vehicleColumns = useMemo<Array<TableWithPanelColumn<Vehicle>>>(() => {
     const c = t.columns.vehicles
     const dash = <span className="muted">—</span>
+    /** Una columna de texto a secas: el valor, o la raya si falta. */
+    const texto = (
+      key: string,
+      label: string,
+      get: (v: Vehicle) => string,
+    ): TableWithPanelColumn<Vehicle> => ({
+      key,
+      label,
+      getValue: get,
+      render: (v) => get(v) || dash,
+    })
+    /** Un enumerado del back: su etiqueta por CÓDIGO (la del formulario
+     *  del vehículo, una sola tabla) y el código de reserva. */
+    const etiquetaDe = (labels: Record<string, string>, code: string | null | undefined) =>
+      code ? (labels[code] ?? code) : ''
+    /** Una cifra de km: a la derecha y con miles. */
+    const km = (
+      key: string,
+      label: string,
+      get: (v: Vehicle) => number | null | undefined,
+    ): TableWithPanelColumn<Vehicle> => ({
+      key,
+      label,
+      align: 'right',
+      getValue: (v) => get(v) ?? '',
+      render: (v) => {
+        const value = get(v)
+        return value != null ? fmtKm(value, language) : dash
+      },
+    })
     return [
       {
         key: 'plate',
@@ -604,8 +641,6 @@ export function HsePage() {
         // Sin enlace a la ficha: la ficha tiene acciones y esto es mirar.
         render: (v) => <strong>{v.plate}</strong>,
       },
-      { key: 'brand', label: c.brand, getValue: (v) => v.brand, render: (v) => v.brand || dash },
-      { key: 'model', label: c.model, getValue: (v) => v.model, render: (v) => v.model || dash },
       {
         key: 'state',
         label: c.state,
@@ -614,6 +649,29 @@ export function HsePage() {
           <Badge tone={vehicleStateTone(v.state)}>{etiqueta.vehicleState(v) || '—'}</Badge>
         ),
       },
+      texto('brand', c.brand, (v) => v.brand ?? ''),
+      texto('model', c.model, (v) => v.model ?? ''),
+      texto('fuel', c.fuelType, (v) => v.fuel ?? ''),
+      {
+        key: 'year',
+        label: c.year,
+        align: 'right',
+        getValue: (v) => v.year ?? '',
+        render: (v) => v.year ?? dash,
+      },
+      texto('veh_use', c.vehUse, (v) => etiquetaDe(formCopy.vehUseLabels, v.veh_use)),
+      texto('type', c.type, (v) => etiquetaDe(formCopy.typeLabels, v.type)),
+      texto('market_segment', c.segment, (v) =>
+        etiquetaDe(formCopy.segmentLabels, v.market_segment),
+      ),
+      texto('size', c.size, (v) => etiquetaDe(formCopy.sizeLabels, v.size)),
+      texto('property', c.property, (v) => etiquetaDe(formCopy.propertyLabels, v.property)),
+      // Organización: dónde está y de quién es. Los nombres los manda el
+      // back (`*_display`): HSE no lee los catálogos.
+      texto('company', c.company, (v) => v.company_display ?? ''),
+      texto('project', c.project, (v) => v.project_display ?? ''),
+      texto('site', c.site, (v) => v.site_display ?? ''),
+      texto('country', c.country, (v) => v.country_display ?? ''),
       {
         key: 'contract_start_date',
         label: c.start,
@@ -628,6 +686,42 @@ export function HsePage() {
         getValue: (v) => v.contract_end_date,
         render: (v) => (v.contract_end_date ? fmtDate(v.contract_end_date, language) : dash),
       },
+      {
+        // Vacío mientras el contrato siga vigente.
+        key: 'contract_real_end_date',
+        label: c.realEnd,
+        isDate: true,
+        getValue: (v) => v.contract_real_end_date ?? '',
+        render: (v) =>
+          v.contract_real_end_date ? fmtDate(v.contract_real_end_date, language) : dash,
+      },
+      km('km_start', c.kmStart, (v) => v.km_start),
+      {
+        // Lo recorrido en el mes de la última lectura: el `title` dice
+        // entre qué dos lecturas, que es lo que explica la cifra.
+        key: 'km_month',
+        label: c.kmMonth,
+        align: 'right',
+        getValue: (v) => v.km_month ?? '',
+        render: (v) =>
+          v.km_month != null ? (
+            <span
+              title={
+                v.km_month_from && v.km_reading_date
+                  ? c.kmMonthTitle(
+                      fmtDate(v.km_month_from, language),
+                      fmtDate(v.km_reading_date, language),
+                    )
+                  : undefined
+              }
+            >
+              {fmtKm(v.km_month, language)}
+            </span>
+          ) : (
+            dash
+          ),
+      },
+      km('km_end', c.kmEnd, (v) => v.km_end),
       {
         // El semáforo de siempre (`kmStaleTone`): lo que avisa aquí es la
         // ANTIGÜEDAD del dato, que es justo lo que HSE sigue.
@@ -654,6 +748,22 @@ export function HsePage() {
         getValue: (v) => v.km_current,
         render: (v) => (v.km_current != null ? fmtKm(v.km_current, language) : dash),
       },
+      texto('fuel_card', c.fuelCard, (v) => (v.fuel_card ? c.yes : c.no)),
+      {
+        // ESTIMADO, y se dice: no hay litros repostados que sumar.
+        key: 'fuel_month_estimate',
+        label: c.fuelMonth,
+        align: 'right',
+        getValue: (v) => v.fuel_month_estimate ?? '',
+        render: (v) =>
+          v.fuel_month_estimate ? (
+            <span title={c.fuelMonthTitle}>
+              {fmtConsumption(v.fuel_month_estimate, language)}
+            </span>
+          ) : (
+            dash
+          ),
+      },
       {
         key: 'fuel_avg_date',
         label: c.lastFuelDate,
@@ -670,7 +780,7 @@ export function HsePage() {
           v.fuel_avg_consumption ? fmtConsumption(v.fuel_avg_consumption, language) : dash,
       },
     ]
-  }, [etiqueta, language, t.columns.vehicles, vt])
+  }, [etiqueta, formCopy, language, t.columns.vehicles, vt])
 
   /** La cabecera de arriba: qué familia es cada tramo de columnas. La tabla
    *  mezcla cuatro cosas y las dos últimas parejas se leen casi igual —una
@@ -679,14 +789,43 @@ export function HsePage() {
   const vehicleColumnGroups = useMemo<TableColumnGroup[]>(() => {
     const g = t.columns.groups
     return [
-      { key: 'vehicle', label: g.vehicle, columnKeys: ['plate', 'brand', 'model', 'state'] },
+      {
+        key: 'vehicle',
+        label: g.vehicle,
+        columnKeys: [
+          'plate',
+          'state',
+          'brand',
+          'model',
+          'fuel',
+          'year',
+          'veh_use',
+          'type',
+          'market_segment',
+          'size',
+          'property',
+        ],
+      },
+      {
+        key: 'organisation',
+        label: g.organisation,
+        columnKeys: ['company', 'project', 'site', 'country'],
+      },
       {
         key: 'contract',
         label: g.contract,
-        columnKeys: ['contract_start_date', 'contract_end_date'],
+        columnKeys: ['contract_start_date', 'contract_end_date', 'contract_real_end_date'],
       },
-      { key: 'km', label: g.km, columnKeys: ['km_reading_date', 'km_current'] },
-      { key: 'fuel', label: g.fuel, columnKeys: ['fuel_avg_date', 'fuel_avg_consumption'] },
+      {
+        key: 'km',
+        label: g.km,
+        columnKeys: ['km_start', 'km_month', 'km_end', 'km_reading_date', 'km_current'],
+      },
+      {
+        key: 'fuel',
+        label: g.fuel,
+        columnKeys: ['fuel_card', 'fuel_month_estimate', 'fuel_avg_date', 'fuel_avg_consumption'],
+      },
     ]
   }, [t.columns.groups])
 
@@ -788,10 +927,13 @@ export function HsePage() {
     canExpandRow,
     renderExpandedRow,
     columnGroups,
+    horizontal = false,
   }: {
     rows: T[]
     columns: Array<TableWithPanelColumn<T>>
     columnGroups?: TableColumnGroup[]
+    /** La tabla principal: grupos plegables, expandir/contraer y cabecera fija. */
+    horizontal?: boolean
     loading: boolean
     error: string
     empty: string
@@ -815,7 +957,35 @@ export function HsePage() {
           search={searchTerm}
           onSearchChange={onSearch}
           actions={
-            // Exportar lo que se está mirando es lo único que se HACE aquí.
+            <>
+              {horizontal && (
+                // Es un MODO de la tabla, no una acción: va como conmutador,
+                // que dice en cuál se está, y no como otro botón al lado del
+                // de exportar.
+                <div className="seg-switch hse-width-switch" role="group" aria-label={t.tableWidth.label}>
+                  <button
+                    type="button"
+                    className={wideTable ? 'is-active' : undefined}
+                    aria-pressed={wideTable}
+                    title={t.tableWidth.expandHint}
+                    onClick={() => setWideTable(true)}
+                  >
+                    <Maximize2 size={14} aria-hidden />
+                    {t.tableWidth.expand}
+                  </button>
+                  <button
+                    type="button"
+                    className={!wideTable ? 'is-active' : undefined}
+                    aria-pressed={!wideTable}
+                    title={t.tableWidth.contractHint}
+                    onClick={() => setWideTable(false)}
+                  >
+                    <Minimize2 size={14} aria-hidden />
+                    {t.tableWidth.contract}
+                  </button>
+                </div>
+              )}
+            {/* Exportar lo que se está mirando es lo único que se HACE aquí. */}
             <Button
               variant="secondary"
               disabled={rows.length === 0}
@@ -823,6 +993,7 @@ export function HsePage() {
             >
               <Download size={16} aria-hidden /> {t.exportCsv}
             </Button>
+            </>
           }
         >
           {extraFilter}
@@ -856,6 +1027,12 @@ export function HsePage() {
             // matrícula, que es lo que nombra la fila. Una columna entera para
             // un icono son ~40px que se le quitan a lo que sí se lee.
             expanderInFirstCell={Boolean(renderExpandedRow)}
+            collapsibleColumnGroups={horizontal}
+            wideColumns={horizontal && wideTable}
+            // La tabla hace su propio scroll: así la cabecera (grupos y
+            // columnas) no se pierde al bajar y la barra horizontal queda a mano.
+            fillViewportHeight={horizontal}
+            viewportOffset={350}
           />
         )}
       </>
@@ -1013,6 +1190,7 @@ export function HsePage() {
         rows: visibleVehicles,
         columns: vehicleColumns,
         columnGroups: vehicleColumnGroups,
+        horizontal: true,
         loading: loadingVehicles,
         error: errorVehicles,
         empty: t.empty.vehicles,
