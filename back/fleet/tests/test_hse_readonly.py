@@ -377,6 +377,59 @@ class HseReadsTheFleetTests(HseFixtureMixin, APITestCase):
                     status.HTTP_403_FORBIDDEN,
                 )
 
+    def test_vehicle_list_reaches_returned_and_retired(self):
+        """Con `include_baja`, HSE alcanza también los que salieron de la flota:
+        sin fila no había dónde desplegar sus anotaciones."""
+        devuelto = Vehicle.objects.create(
+            plate="HSE-DEV", brand="a", model="b", state=VehicleState.RETURNED
+        )
+        de_baja = Vehicle.objects.create(
+            plate="HSE-BAJ", brand="a", model="b", state=VehicleState.BAJA
+        )
+        plates = lambda params: {  # noqa: E731
+            v["plate"] for v in self.client.get(f"{API}/vehicles/", params).data["results"]
+        }
+        self.assertFalse({devuelto.plate, de_baja.plate} & plates({}))
+        self.assertTrue({devuelto.plate, de_baja.plate} <= plates({"include_baja": "1"}))
+
+    def test_report_include_stopped_and_retired(self):
+        """`?include=` elige los cortes de la hoja de vehículos (sin él, los
+        activos); la portada sigue contando solo los activos."""
+        Vehicle.objects.create(plate="HSE-PAR", brand="a", model="b", state=VehicleState.BROKEN)
+        Vehicle.objects.create(plate="HSE-DEV", brand="a", model="b", state=VehicleState.RETURNED)
+        Vehicle.objects.create(plate="HSE-BAJ", brand="a", model="b", state=VehicleState.BAJA)
+        url = reverse("reports")
+
+        def hoja(include=None):
+            params = {"kind": "hse", "fmt": "json"}
+            if include is not None:
+                params["include"] = include
+            resp = self.client.get(url, params)
+            self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+            resumen, vehiculos, _ = resp.data["tables"]
+            return resumen, {fila[0] for fila in vehiculos["rows"]}
+
+        resumen_base, base = hoja()
+        self.assertTrue(base)
+        self.assertFalse({"HSE-PAR", "HSE-DEV", "HSE-BAJ"} & base)
+        # `include` es la lista exacta: sin «active», los activos se van.
+        _, parados = hoja("stopped")
+        self.assertEqual(parados, {"HSE-PAR"})
+        _, con_activos = hoja("active,stopped")
+        self.assertEqual(con_activos, base | {"HSE-PAR"})
+        resumen_todo, todo = hoja("active,stopped,retired")
+        self.assertTrue({"HSE-PAR", "HSE-DEV", "HSE-BAJ"} <= todo)
+        resumen_fuera, fuera = hoja("retired")
+        self.assertEqual(fuera, {"HSE-DEV", "HSE-BAJ"})
+        resumen_nada, nada = hoja("none")
+        self.assertEqual(nada, set())
+        # La portada no cambia: habla de los que ruedan, estén o no en la hoja.
+        for resumen in (resumen_todo, resumen_fuera, resumen_nada):
+            self.assertEqual(resumen_base["rows"][0][1], resumen["rows"][0][1])
+        # Un valor desconocido es un 400, no se ignora en silencio.
+        resp = self.client.get(url, {"kind": "hse", "fmt": "json", "include": "zzz"})
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class HseCannotWriteTests(HseFixtureMixin, APITestCase):
     """Cualquier método no seguro y cualquier acción POST: 403."""

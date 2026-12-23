@@ -6992,6 +6992,15 @@ kbd {
 /* Cada formato con lo que se lleva escrito AL LADO de su botón: el aviso de
    que el CSV trae una sola hoja hay que leerlo antes de pulsarlo, no al final
    de un párrafo que queda por encima. */
+/* Las casillas de «parados» y «devueltos y bajas», repetidas en el informe:
+   el mismo estado que las de la tabla. */
+.hse-report-include {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.6rem;
+}
+
 .hse-downloads {
   display: flex;
   flex-direction: column;

@@ -82,7 +82,9 @@ class User(AbstractUser):
     # --- Roles ------------------------------------------------------------
     @cached_property
     def role_values(self) -> set[str]:
-        """Conjunto de roles del usuario. Un superusuario de Django es admin.
+        """Conjunto de roles del usuario. Un superusuario de Django es admin y
+        HSE: la pantalla `/hse` también es suya aunque no tenga la fila de rol
+        (HSE solo SUMA lectura, y un admin ya lee toda la flota).
 
         Cacheado por instancia (`cached_property`): `is_admin`/`is_management`… se
         consultan muchas veces por request (permisos + serializers) y así hacen
@@ -92,7 +94,7 @@ class User(AbstractUser):
         """
         values = set(self.roles.values_list("role", flat=True))
         if self.is_superuser:
-            values.add(Role.ADMIN)
+            values.update((Role.ADMIN, Role.HSE))
         return values
 
     def has_role(self, role: str) -> bool:

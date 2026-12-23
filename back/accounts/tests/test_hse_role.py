@@ -58,6 +58,14 @@ class HseRoleModelTests(APITestCase):
         self.client.force_authenticate(admin_hse)
         self.assertEqual(self.client.get(reverse("me")).data["roles"], ["admin", "hse"])
 
+    def test_superuser_is_admin_and_hse(self):
+        """El superusuario entra también a `/hse` sin tener la fila del rol."""
+        root = User.objects.create_superuser(username="root", password="test-pass-123")
+        self.assertTrue(root.is_admin)
+        self.assertTrue(root.is_hse)
+        self.client.force_authenticate(root)
+        self.assertEqual(self.client.get(reverse("me")).data["roles"], ["admin", "hse"])
+
 
 class HseReadOnlyPermissionTests(APITestCase):
     """`HseReadOnly` vale solo con métodos seguros y solo para HSE."""

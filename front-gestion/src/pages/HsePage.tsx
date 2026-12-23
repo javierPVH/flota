@@ -5,6 +5,7 @@ import {
   type TableColumnGroup,
   type TableWithPanelColumn,
 } from '@flota/ui/table'
+import { isOutOfFleet } from '@flota/ui/domain'
 import { asErrorMessage, isAbortError } from '@flota/ui/http'
 import type { AppLanguage } from '@flota/ui/i18n'
 import { Download, Maximize2, Minimize2 } from 'lucide-react'
@@ -440,21 +441,53 @@ export function HsePage() {
   // Una vez traído no se vuelve a pedir: cerrar y reabrir no cuesta nada.
   const [historial, setHistorial] = useState<Record<number, Historial>>({})
 
+  // Los activos salen de salida (esta vista es la de los que ruedan); quitarlos
+  // deja ver solo los parados o los que salieron, sin mezclarlos.
+  const [showActive, setShowActive] = useState(true)
   // Los coches parados no salen (esta vista es la de los que ruedan), pero sus
   // anotaciones existen y son un hecho del pasado: con esto se alcanzan.
   const [showStopped, setShowStopped] = useState(false)
+  // Y los que ya salieron de la flota (devueltos y bajas): sus anotaciones
+  // también son historia, y sin esto no había fila en la que desplegarlas.
+  const [showRetired, setShowRetired] = useState(false)
   // La tabla de vehículos nace EXPANDIDA: cada columna con el ancho de su
   // rótulo y scroll horizontal. Contraída, reparte el ancho de la pantalla.
   const [wideTable, setWideTable] = useState(true)
 
-  const [report, setReport] = useState<ReportTable[] | null>(null)
+  // La vista previa del informe, guardada con los filtros para los que se
+  // pidió: si las casillas cambian, lo guardado deja de valer sin borrarlo.
+  const [reportState, setReportState] = useState<{
+    key: string
+    tables: ReportTable[] | null
+    error: string
+  } | null>(null)
   const [sheet, setSheet] = useState(0)
-  const [errorReport, setErrorReport] = useState('')
+
+  /** Lo que pide el informe para enseñar lo mismo que la tabla. */
+  const reportFilters = useMemo<Record<string, string>>(() => {
+    const include = [
+      showActive && 'active',
+      showStopped && 'stopped',
+      showRetired && 'retired',
+    ].filter(Boolean)
+    const filtros: Record<string, string> = {}
+    // Solo los activos es lo de salida del back: no hace falta decirlo. Sin
+    // ninguna casilla va `none` (un parámetro vacío no viaja en la query).
+    if (!(include.length === 1 && showActive)) {
+      filtros.include = include.length ? include.join(',') : 'none'
+    }
+    return filtros
+  }, [showActive, showRetired, showStopped])
+  const reportKey = JSON.stringify(reportFilters)
+  const report = reportState?.key === reportKey ? reportState.tables : null
+  const errorReport = reportState?.key === reportKey ? reportState.error : ''
 
   useEffect(() => {
     const controller = new AbortController()
     const req = { signal: controller.signal }
-    listAll(listVehicles({}, req), req)
+    // Con las bajas: la casilla las enseña sin volver a pedir nada, y las
+    // cifras se calculan solo sobre los activos, así que no cuentan.
+    listAll(listVehicles({ include_baja: 1 }, req), req)
       .then((rows) => {
         setVehicles(rows)
         setErrorVehicles('')
@@ -526,20 +559,25 @@ export function HsePage() {
 
   // La vista previa del informe se pide al abrir su pestaña, no antes: es el
   // mismo documento que se descarga y no hace falta para las otras dos.
+  // Sigue a las casillas de la tabla («parados», «devueltos y bajas»): lo que
+  // se ve en una pestaña es lo que se baja en la otra. La clave de lo cargado
+  // son esos filtros, así que cambiarlos vuelve a pedir la vista previa.
+  const reportLoaded = reportState?.key === reportKey
   useEffect(() => {
-    if (tab !== 'reports' || report) return
+    if (tab !== 'reports' || reportLoaded) return
     const controller = new AbortController()
-    fetchReportPreview('hse', {}, { signal: controller.signal })
-      .then((data) => {
-        setReport(data.tables)
-        setErrorReport('')
-      })
+    fetchReportPreview('hse', reportFilters, { signal: controller.signal })
+      .then((data) => setReportState({ key: reportKey, tables: data.tables, error: '' }))
       .catch((err) => {
         if (isAbortError(err)) return
-        setErrorReport(asErrorMessage(err, tRef.current.loadError.report))
+        setReportState({
+          key: reportKey,
+          tables: null,
+          error: asErrorMessage(err, tRef.current.loadError.report),
+        })
       })
     return () => controller.abort()
-  }, [tab, report])
+  }, [tab, reportLoaded, reportKey, reportFilters])
 
   // --- Lo que se mira ------------------------------------------------------
 
@@ -549,14 +587,21 @@ export function HsePage() {
     [vehicles],
   )
 
-  /** Los que enseña la tabla: los activos y, si se pide, también los parados.
+  /** Los coches que siguen siendo de la flota (activos y parados). */
+  const fleetVehicles = useMemo(() => vehicles.filter((v) => !isOutOfFleet(v.state)), [vehicles])
+
+  /** Los que enseña la tabla: los activos y, si se pide, también los parados
+   * y los devueltos o de baja.
    *
    * El corte de la pantalla son los que ruedan, pero el histórico de un coche
-   * parado sigue existiendo y es un hecho del pasado; desde que las dos tablas
-   * son una, esta casilla es el único camino para llegar a él. */
+   * parado o que ya salió de la flota sigue existiendo y es un hecho del
+   * pasado; estas dos casillas son el único camino para llegar a él. */
   const tableVehicles = useMemo(
-    () => (showStopped ? vehicles : activeVehicles),
-    [activeVehicles, showStopped, vehicles],
+    () =>
+      vehicles.filter((v) =>
+        isOutOfFleet(v.state) ? showRetired : v.state === 'active' ? showActive : showStopped,
+      ),
+    [showActive, showRetired, showStopped, vehicles],
   )
 
   // Las cuatro cifras de la cabecera: se calculan sobre lo que ya está cargado
@@ -1084,6 +1129,41 @@ export function HsePage() {
     )
   }
 
+  /** Las tres casillas del corte (activos, marcada de salida; parados;
+   * devueltos y bajas): las mismas en la tabla y en el informe, y un solo
+   * estado, para que lo que se ve sea lo que se baja.
+   * `baja-toggle`: la misma casilla que el resto de barras de filtros. */
+  function renderIncludeToggles() {
+    return (
+      <>
+        <label className="baja-toggle">
+          <input
+            type="checkbox"
+            checked={showActive}
+            onChange={(e) => setShowActive(e.target.checked)}
+          />
+          {t.includeActive}
+        </label>
+        <label className="baja-toggle">
+          <input
+            type="checkbox"
+            checked={showStopped}
+            onChange={(e) => setShowStopped(e.target.checked)}
+          />
+          {t.includeStopped}
+        </label>
+        <label className="baja-toggle">
+          <input
+            type="checkbox"
+            checked={showRetired}
+            onChange={(e) => setShowRetired(e.target.checked)}
+          />
+          {t.includeRetired}
+        </label>
+      </>
+    )
+  }
+
   /** La pestaña del informe: lo que se ve es lo que se baja.
    *
    * Un chip por hoja —con SU rótulo y una línea de qué contiene—, la portada
@@ -1100,6 +1180,7 @@ export function HsePage() {
       <section className="card">
         <h3>{t.report.title}</h3>
         <p className="muted">{t.report.hint}</p>
+        <div className="hse-report-include">{renderIncludeToggles()}</div>
 
         <div className="hse-downloads">
           <span className="hse-downloads-label">{t.report.downloads.label}</span>
@@ -1108,7 +1189,7 @@ export function HsePage() {
               <strong>{t.report.downloads.xlsxName}</strong>
               <span className="muted">{t.report.downloads.xlsxDetail(hojas.length || 3)}</span>
             </div>
-            <Button variant="primary" onClick={() => descargar(reportUrl('hse', 'xlsx'))}>
+            <Button variant="primary" onClick={() => descargar(reportUrl('hse', 'xlsx', reportFilters))}>
               <Download size={16} aria-hidden /> {t.report.downloads.action}
             </Button>
           </div>
@@ -1119,7 +1200,7 @@ export function HsePage() {
                 {t.report.downloads.csvDetail(nombreVehiculos, filasVehiculos)}
               </span>
             </div>
-            <Button variant="secondary" onClick={() => descargar(reportUrl('hse', 'csv'))}>
+            <Button variant="secondary" onClick={() => descargar(reportUrl('hse', 'csv', reportFilters))}>
               <Download size={16} aria-hidden /> {t.report.downloads.action}
             </Button>
           </div>
@@ -1197,17 +1278,7 @@ export function HsePage() {
         csv: 'hse-vehiculos',
         rowKey: (v: Vehicle) => String(v.id),
         placeholder: t.searchPlaceholder.vehicles,
-        extraFilter: (
-          // `baja-toggle`: la misma casilla que el resto de barras de filtros.
-          <label className="baja-toggle">
-            <input
-              type="checkbox"
-              checked={showStopped}
-              onChange={(e) => setShowStopped(e.target.checked)}
-            />
-            {t.includeStopped}
-          </label>
-        ),
+        extraFilter: renderIncludeToggles(),
         // Cada coche despliega su histórico, y solo los que tienen algo que
         // enseñar: una flecha que abre un hueco vacío es una promesa que no se
         // cumple (N4b). Se sabe sin pedir nada — el vehículo ya trae la fecha
@@ -1245,7 +1316,7 @@ export function HsePage() {
         <StatCard
           label={t.stats.vehicles}
           value={stats.total}
-          sub={t.stats.vehiclesSub(vehicles.length)}
+          sub={t.stats.vehiclesSub(fleetVehicles.length)}
           onClick={loadingVehicles ? undefined : () => abrirStat('active')}
         />
         <StatCard

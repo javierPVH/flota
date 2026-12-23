@@ -249,21 +249,69 @@ def _fuel_table(user, filters: dict | None = None, vehicle_ids=None) -> Table:
     return ("Consumo de combustible", headers, rows)
 
 
+#: Los cortes que la pantalla de HSE puede pedir (`?include=`, una lista
+#: separada por comas, y es la lista EXACTA): los **activos**, los **parados**
+#: (siguen en la flota) y los que ya **salieron** de ella (devueltos y bajas,
+#: `OUT_OF_FLEET`), o `none` con las tres casillas desmarcadas (una query no
+#: lleva un parámetro vacío). Sin el parámetro, solo los activos. No está en
+#: `REPORT_FILTERS` a propósito: son las casillas de su pantalla, no un filtro
+#: de un envío programado, que sigue yendo con los activos.
+HSE_INCLUDE_OPTIONS = ("active", "stopped", "retired", "none")
+HSE_INCLUDE_DEFAULT = ["active"]
+
+
+def hse_include(raw) -> list[str]:
+    """Normaliza `?include=` del informe de HSE; lo desconocido es un 400.
+
+    Sin el parámetro (`None`), los activos; presente, lo que diga, también
+    nada (`none`), que es una hoja vacía y no un error."""
+    if raw is None:
+        return list(HSE_INCLUDE_DEFAULT)
+    pedidos = [p.strip() for p in str(raw).split(",") if p.strip()]
+    desconocidos = [p for p in pedidos if p not in HSE_INCLUDE_OPTIONS]
+    if desconocidos:
+        validos = ", ".join(HSE_INCLUDE_OPTIONS)
+        raise ValueError(f"Valor no válido: {', '.join(desconocidos)}. Válidos: {validos}.")
+    return pedidos
+
+
+def hse_states(filters: dict | None = None) -> list[str]:
+    """Los estados que entran en la hoja de vehículos de HSE.
+
+    Los cortes de `filters["include"]` (ya normalizado por `hse_include`); sin
+    él —un envío programado—, solo los activos."""
+    incluir = (filters or {}).get("include")
+    if incluir is None:
+        incluir = HSE_INCLUDE_DEFAULT
+    estados = []
+    if "active" in incluir:
+        estados.append(VehicleState.ACTIVE)
+    if "stopped" in incluir:
+        estados += [
+            s for s in VehicleState.values if s != VehicleState.ACTIVE and s not in OUT_OF_FLEET
+        ]
+    if "retired" in incluir:
+        estados += list(OUT_OF_FLEET)
+    return estados
+
+
 def _hse_vehicles_table(user, filters: dict | None = None) -> Table:
     """Los vehículos como los mira HSE: los campos de su levantamiento.
 
     Es la MISMA tabla que enseña su pantalla (`HsePage`), con sus mismas
-    columnas y su mismo corte —solo los **activos**—, porque lo que se ve tiene
-    que ser lo que se baja. Sin coste, sin conductor y sin ITV: eso no es de
-    HSE (ver `HseReadOnly`). Las fechas de servicio salen del contrato vigente
-    (o, sin él, del último cerrado, que es el que trae fin real), y un coche
-    propio no tiene, así que van vacías. El **kilometraje mensual** es lo
-    recorrido en el mes de la última lectura y el **consumo mensual** es una
-    ESTIMACIÓN (esos km por el último consumo medio): no hay litros repostados.
+    columnas y su mismo corte —los **activos** de salida y, con las casillas
+    de la pantalla (`filters["include"]`), los parados y los devueltos o de
+    baja, con o sin los activos—, porque lo que se ve tiene que ser lo que se baja. Sin coste, sin
+    conductor y sin ITV: eso no es de HSE (ver `HseReadOnly`). Las fechas de
+    servicio salen del contrato vigente (o, sin él, del último cerrado, que es
+    el que trae fin real), y un coche propio no tiene, así que van vacías. El
+    **kilometraje mensual** es lo recorrido en el mes de la última lectura y el
+    **consumo mensual** es una ESTIMACIÓN (esos km por el último consumo
+    medio): no hay litros repostados.
     """
     vehicles = list(
         vehicles_for(user, hse=True)
-        .filter(state=VehicleState.ACTIVE)
+        .filter(state__in=hse_states(filters))
         .select_related("company", "project", "site", "country")
         .order_by("plate")
     )
@@ -278,7 +326,7 @@ def _hse_vehicles_table(user, filters: dict | None = None) -> Table:
     hoy = timezone.localdate()
     headers = [
         "Matrícula",
-        "Estado",
+        HSE_COL_STATE,
         "Empresa",
         "Proyecto",
         "Proyecto obra/sede",
@@ -356,6 +404,7 @@ def _hse_vehicles_table(user, filters: dict | None = None) -> Table:
 #: Las tres columnas de la hoja de vehículos de las que sale la portada. Se
 #: buscan por NOMBRE: la hoja ha crecido y un índice fijo se quedaba apuntando
 #: a otra columna sin que nada fallara.
+HSE_COL_STATE = "Estado"
 HSE_COL_READING_DATE = "Fecha de última lectura"
 HSE_COL_FUEL_DATE = "Fecha de último consumo"
 HSE_COL_READING_AGE = "Días desde la última lectura"
@@ -380,6 +429,11 @@ def _hse_summary_table(vehiculos: Table, lecturas: Table) -> Table:
     hoy = timezone.localdate()
     mes = hoy.strftime("%Y-%m")
     _, cabeceras, filas = vehiculos
+    # La hoja puede traer también parados y bajas (`?include=`), pero las
+    # cifras hablan SIEMPRE de los que ruedan, como las de la pantalla.
+    col_estado = cabeceras.index(HSE_COL_STATE)
+    activo = str(VehicleState.ACTIVE.label)
+    filas = [f for f in filas if str(f[col_estado]) == activo]
     col_lectura = cabeceras.index(HSE_COL_READING_DATE)
     col_consumo = cabeceras.index(HSE_COL_FUEL_DATE)
     col_dias = cabeceras.index(HSE_COL_READING_AGE)
@@ -425,9 +479,14 @@ def _hse_report(user, filters: dict | None = None) -> list[Table]:
     porque el coche se haya parado esta semana sería contar otra cosa.
     """
     vehiculos = _hse_vehicles_table(user, filters)
+    # La portada habla SIEMPRE de los activos: si la hoja no los trae (se
+    # desmarcó la casilla), se cuentan aparte con el mismo cálculo.
+    portada = vehiculos
+    if VehicleState.ACTIVE not in hse_states(filters):
+        portada = _hse_vehicles_table(user, {**(filters or {}), "include": ["active"]})
     # El ámbito ampliado de HSE (`hse=True`) solo vale en SU informe.
     lecturas = _km_table(user, filters, vehicle_ids=vehicles_for(user, hse=True).values("id"))
-    return [_hse_summary_table(vehiculos, lecturas), vehiculos, lecturas]
+    return [_hse_summary_table(portada, lecturas), vehiculos, lecturas]
 
 
 def _documents_table(user, filters: dict | None = None, vehicle_ids=None) -> Table:

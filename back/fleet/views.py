@@ -3752,6 +3752,13 @@ class ReportsView(APIView):
             raise ValidationError({"status": "Estado no válido."})
         if kind == "vehicles":
             filters["fields"] = request.query_params.get("fields", "")
+        # HSE: las casillas de su pantalla («incluir parados / devueltos y
+        # bajas»). Como `fields`, solo en la descarga a mano.
+        if kind == "hse":
+            try:
+                filters["include"] = reports.hse_include(request.query_params.get("include"))
+            except ValueError as exc:
+                raise ValidationError({"include": str(exc)}) from exc
         if fmt == "json":
             tables = reports.build_report(kind, request.user, filters)
             return Response(

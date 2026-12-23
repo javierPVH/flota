@@ -16,9 +16,13 @@ const es = {
     vehicles: 'Vehículos',
     reports: 'Informe',
   },
+  // Los que ruedan, marcada de salida; desmarcada, la tabla los quita.
+  includeActive: 'Incluir activos',
   // La tabla enseña los que ruedan; con esto se alcanzan también los parados,
   // que siguen teniendo histórico aunque ya no circulen.
   includeStopped: 'Incluir los coches parados',
+  // Y los que ya no son de la flota: sus anotaciones siguen siendo historia.
+  includeRetired: 'Incluir devueltos y bajas',
   // Lo que sale al desplegar una fila: lo que se anotó de ese coche, por fecha.
   history: {
     date: 'Fecha',
@@ -170,7 +174,7 @@ const es = {
       },
       vehicles: {
         label: 'Vehículos',
-        description: 'Un coche activo por fila, con todos los campos HSE: clasificación, organización, fechas de servicio, kilometraje y consumo.',
+        description: 'Un coche por fila —los activos y, con las casillas de arriba, también los parados y los devueltos o de baja—, con todos los campos HSE: clasificación, organización, fechas de servicio, kilometraje y consumo. La portada cuenta solo los activos.',
       },
       readings: {
         label: 'Kilometraje',
@@ -203,7 +207,9 @@ const en: typeof es = {
     vehicles: 'Vehicles',
     reports: 'Report',
   },
+  includeActive: 'Include active',
   includeStopped: 'Include stopped vehicles',
+  includeRetired: 'Include returned and retired',
   history: {
     date: 'Date',
     km: 'Reading',
@@ -333,7 +339,7 @@ const en: typeof es = {
       },
       vehicles: {
         label: 'Vehicles',
-        description: 'One active vehicle per row, with every HSE field: classification, organisation, service dates, mileage and consumption.',
+        description: 'One vehicle per row (the active ones and, with the boxes above, also stopped, returned or retired ones), with every HSE field: classification, organisation, service dates, mileage and consumption. The cover counts only active vehicles.',
       },
       readings: {
         label: 'Mileage',

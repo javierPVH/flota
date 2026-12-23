@@ -439,6 +439,62 @@ describe('HsePage (cómo se usa la flota, de solo lectura)', () => {
       const cifras = document.querySelectorAll('.stat-grid > *')
       expect(cifras[0].textContent).toContain('2 en la flota')
     })
+
+    it('la otra casilla trae los devueltos y las bajas, y el informe la sigue', async () => {
+      const DEVUELTO = { ...PARADO, id: 23, plate: '9999DEV', state: 'returned', state_display: 'Devuelto' }
+      mocks.listVehicles.mockResolvedValue(page([ACTIVO, PARADO, DEVUELTO]))
+      const user = userEvent.setup()
+      renderPage()
+      await screen.findByText('1234KLM')
+      // Se piden con las bajas, pero no salen hasta marcar la casilla.
+      expect(mocks.listVehicles).toHaveBeenCalledWith({ include_baja: 1 }, expect.anything())
+      expect(screen.queryByText('9999DEV')).not.toBeInTheDocument()
+
+      await user.click(screen.getByLabelText('Incluir devueltos y bajas'))
+      expect(await screen.findByText('9999DEV')).toBeInTheDocument()
+      // Solo esa: el parado sigue fuera.
+      expect(screen.queryByText('5678BCD')).not.toBeInTheDocument()
+      // Y «en la flota» no cuenta lo que ya salió de ella.
+      const cifras = document.querySelectorAll('.stat-grid > *')
+      expect(cifras[0].textContent).toContain('2 en la flota')
+
+      await user.click(screen.getByRole('tab', { name: 'Informe' }))
+      await waitFor(() =>
+        expect(mocks.fetchReportPreview).toHaveBeenCalledWith(
+          'hse',
+          { include: 'active,retired' },
+          expect.anything(),
+        ),
+      )
+    })
+
+    it('«Incluir activos» va marcada; desmarcada, los activos salen de la tabla', async () => {
+      const DEVUELTO = { ...PARADO, id: 23, plate: '9999DEV', state: 'returned', state_display: 'Devuelto' }
+      mocks.listVehicles.mockResolvedValue(page([ACTIVO, PARADO, DEVUELTO]))
+      const user = userEvent.setup()
+      renderPage()
+      await screen.findByText('1234KLM')
+      const activos = screen.getByLabelText('Incluir activos')
+      expect(activos).toBeChecked()
+
+      await user.click(activos)
+      expect(screen.queryByText('1234KLM')).not.toBeInTheDocument()
+      await user.click(screen.getByLabelText('Incluir devueltos y bajas'))
+      expect(await screen.findByText('9999DEV')).toBeInTheDocument()
+      expect(screen.queryByText('1234KLM')).not.toBeInTheDocument()
+      expect(screen.queryByText('5678BCD')).not.toBeInTheDocument()
+
+      // El informe pide lo mismo; sin ninguna casilla, `none`.
+      await user.click(screen.getByLabelText('Incluir devueltos y bajas'))
+      await user.click(screen.getByRole('tab', { name: 'Informe' }))
+      await waitFor(() =>
+        expect(mocks.fetchReportPreview).toHaveBeenCalledWith(
+          'hse',
+          { include: 'none' },
+          expect.anything(),
+        ),
+      )
+    })
   })
 
   it('el informe enseña sus hojas, pintadas como el Excel, y es lo que se descarga', async () => {

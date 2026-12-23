@@ -163,6 +163,8 @@ un supervisor+hse o un conductor+hse ven en contratos, facturas, incidencias,
 documentos o alertas lo suyo y nada más (antes se colaba en todos). En
 gestión tiene su pantalla `/hse`; un HSE puro no sale de ahí, y un admin+hse
 llega desde el botón «HSE» de la cabecera, a la izquierda de «Solicitudes».
+El **superusuario** cuenta como admin **y** HSE sin tener las filas de rol
+(`User.role_values`), así que también ve ese botón y entra a `/hse`.
 **Leer no es actuar**: `vehicles_for` y `readable_documents` llevan
 `write=True` en todo lo que escribe, en las acciones POST y en las bandejas de
 decisión (`ScopedByVehicleMixin.acting()`), y ahí HSE no añade nada — un
@@ -1910,7 +1912,18 @@ Dos capas que van **siempre juntas**:
   **activos** pero las anotaciones de un coche parado siguen existiendo, la
   barra lleva **«Incluir los coches parados»** —apagada de salida—, que es el
   único camino que queda para alcanzarlas; marcarla cambia la tabla pero **no
-  las cuatro cifras**, que hablan de la flota en servicio.
+  las cuatro cifras**, que hablan de la flota en servicio. Al lado va
+  **«Incluir devueltos y bajas»** (`OUT_OF_FLEET`; la pantalla los pide con
+  `include_baja=1` y los filtra en cliente), por lo mismo: un coche que ya
+  salió de la flota conserva su histórico. Delante va **«Incluir activos»**,
+  marcada de salida: desmarcada, los activos salen de la tabla (para mirar
+  solo parados o solo bajas). Las tres casillas se repiten en la pestaña del
+  **Informe** —un solo estado— y viajan como `?include=active,stopped,retired`,
+  la lista EXACTA (sin el parámetro, solo activos; `none` sin ninguna marcada;
+  `reports.hse_include` / `hse_states`; un valor desconocido es 400): la hoja
+  de vehículos sigue las casillas y la **portada cuenta siempre los activos**
+  (si la hoja no los trae, se calculan aparte). No
+  está en `REPORT_FILTERS`: un envío programado de HSE sigue con los activos.
 - **Dos cuentas no se gestionan como las demás, y por eso van aparte**
   (`UsersPage`): entre los filtros y el listado hay una tabla con **las mismas
   columnas** y dos filas fijas —la **cuenta de administración del sistema** y la
