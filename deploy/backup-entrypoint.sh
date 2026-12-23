@@ -30,9 +30,11 @@ ENVFILE=/tmp/backup.env
 #     SOLO si se ha pedido cifrar (BACKUP_AGE_RECIPIENT). Si apk falla (sin
 #     salida a internet), no se tumba el arranque: backup.sh lo detecta y falla
 #     ÉL con su motivo (healthcheck en rojo) antes que guardar en claro.
+#     Con `timeout`: sin salida a internet apk no FALLA, se CUELGA (dic-2026,
+#     srvgcptd: semanas parado en esta línea, sin crond y sin ningún backup).
 if [ -n "${BACKUP_AGE_RECIPIENT:-}" ] && ! command -v age > /dev/null 2>&1; then
     echo "[backup] instalando age (cifrado de backups)..."
-    apk add --no-cache age > /dev/null 2>&1 \
+    timeout 90 apk add --no-cache age > /dev/null 2>&1 \
         || echo "[backup] AVISO: no se pudo instalar age; los backups FALLARAN hasta que haya salida a internet o se quite BACKUP_AGE_RECIPIENT" >&2
 fi
 
@@ -40,7 +42,7 @@ fi
 #     criterio que con `age`: solo si se ha pedido, y sin tumbar el arranque.
 if [ -n "${BACKUP_GCS_BUCKET:-}" ] && ! command -v curl > /dev/null 2>&1; then
     echo "[backup] instalando curl (subida de backups a gs://${BACKUP_GCS_BUCKET})..."
-    apk add --no-cache curl > /dev/null 2>&1 \
+    timeout 90 apk add --no-cache curl > /dev/null 2>&1 \
         || echo "[backup] AVISO: no se pudo instalar curl; la subida al bucket FALLARA hasta que haya salida a internet o se quite BACKUP_GCS_BUCKET" >&2
 fi
 
