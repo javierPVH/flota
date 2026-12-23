@@ -334,9 +334,19 @@ services:
       #                   habría que repuntar cloudflared a http://<IP-interna>:8092.
       - "${CONDUCTORES_BIND:-127.0.0.1}:${CONDUCTORES_PORT:-8092}:80"
 
+# MTU de las redes: srvgcptd es una VM de Google Cloud y su interfaz (ens4) va
+# a 1460. Las redes de compose nacen a 1500 (el `mtu` del daemon solo afecta a
+# docker0, que ya va a 1400), así que los paquetes grandes de una conexión TLS
+# no caben, se pierden y la conexión se CUELGA: el `apk add age` del backup
+# pasó semanas parado ahí (dic-2026). Se iguala al de docker0. Cambiarlo exige
+# recrear la red: `docker compose down && docker compose up -d --build`.
 networks:
   frontend:
+    driver_opts:
+      com.docker.network.driver.mtu: "${DOCKER_NET_MTU:-1400}"
   backend:
+    driver_opts:
+      com.docker.network.driver.mtu: "${DOCKER_NET_MTU:-1400}"
 
 volumes:
   # La BD vive en una carpeta del host (bind) y no en un volumen interno de
